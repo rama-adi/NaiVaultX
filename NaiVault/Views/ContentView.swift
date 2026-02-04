@@ -8,17 +8,16 @@
 import SwiftUI
 
 struct ContentView: View {
+    @Environment(VaultStore.self) private var store
+
     var body: some View {
-        VStack {
-            Image(systemName: "globe")
-                .imageScale(.large)
-                .foregroundStyle(.tint)
-            Text("Hello, world!")
+        NavigationStack {
+            HomeView(store: store)
         }
-        .padding()
     }
 }
 
 #Preview {
     ContentView()
+        .environment(VaultStore())
 }

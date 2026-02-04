@@ -1,0 +1,33 @@
+//
+//  GalleryViewRepresentable.swift
+//  NaiVault
+//
+//  Created by Rama Adi Nugraha on 05/02/26.
+//
+
+import SwiftUI
+
+/// SwiftUI wrapper for the AppKit GalleryView.
+struct GalleryViewRepresentable: NSViewRepresentable {
+    let thumbnails: [NaiVaultThumbnail]
+    let onLoadFullImage: (String) -> Void
+    let fullSizeImage: NSImage?
+    let isLoadingFullImage: Bool
+    
+    func makeNSView(context: Context) -> GalleryView {
+        let galleryView = GalleryView(frame: .zero)
+        galleryView.onLoadFullImage = onLoadFullImage
+        return galleryView
+    }
+    
+    func updateNSView(_ nsView: GalleryView, context: Context) {
+        nsView.updateThumbnails(thumbnails)
+        nsView.onLoadFullImage = onLoadFullImage
+        
+        if isLoadingFullImage {
+            nsView.showLoading()
+        } else if let image = fullSizeImage {
+            nsView.setFullSizeImage(image)
+        }
+    }
+}

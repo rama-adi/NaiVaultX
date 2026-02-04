@@ -160,7 +160,7 @@ extension ThumbnailGridView: NSCollectionViewDelegate {
 class ThumbnailGridItem: NSCollectionViewItem {
     static let identifier = NSUserInterfaceItemIdentifier("ThumbnailGridItem")
     
-    private let imageView = NSImageView()
+    private let thumbnailImageView = NSImageView()
     private let overlayView = NSView()
     private let captionLabel = NSTextField()
     
@@ -171,9 +171,9 @@ class ThumbnailGridItem: NSCollectionViewItem {
         view.layer?.masksToBounds = true
         
         // Configure image view
-        imageView.imageScaling = .scaleProportionallyUpOrDown
-        imageView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(imageView)
+        thumbnailImageView.imageScaling = .scaleProportionallyUpOrDown
+        thumbnailImageView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(thumbnailImageView)
         
         // Configure overlay
         overlayView.wantsLayer = true
@@ -192,10 +192,10 @@ class ThumbnailGridItem: NSCollectionViewItem {
         overlayView.addSubview(captionLabel)
         
         NSLayoutConstraint.activate([
-            imageView.topAnchor.constraint(equalTo: view.topAnchor),
-            imageView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            imageView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            imageView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            thumbnailImageView.topAnchor.constraint(equalTo: view.topAnchor),
+            thumbnailImageView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            thumbnailImageView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            thumbnailImageView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             
             overlayView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             overlayView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -211,9 +211,9 @@ class ThumbnailGridItem: NSCollectionViewItem {
     func configure(with thumbnail: NaiVaultThumbnail) {
         // Set thumbnail image
         if let nsImage = NSImage(data: thumbnail.thumbnailData) {
-            imageView.image = nsImage
+            thumbnailImageView.image = nsImage
         } else {
-            imageView.image = nil
+            thumbnailImageView.image = nil
         }
         
         // Set caption text (use base_caption or a truncated version)

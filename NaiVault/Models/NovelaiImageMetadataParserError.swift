@@ -1,3 +1,11 @@
+//
+//  NovelaiImageMetadataParserError.swift
+//  NaiVault
+//
+//  Created by Rama Adi Nugraha on 04/02/26.
+//
+
+
 import Foundation
 
 public enum NovelaiImageMetadataParserError: Error, Equatable {

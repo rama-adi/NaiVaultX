@@ -1,3 +1,11 @@
+//
+//  NovelAICommentMetadata.swift
+//  NaiVault
+//
+//  Created by Rama Adi Nugraha on 04/02/26.
+//
+
+
 import Foundation
 
 /// Typed representation of the NovelAI Comment JSON metadata.

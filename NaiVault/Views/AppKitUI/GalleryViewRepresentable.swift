@@ -12,6 +12,7 @@ struct GalleryViewRepresentable: NSViewRepresentable {
     let thumbnails: [NaiVaultThumbnail]
     let onLoadFullImage: (String) -> Void
     let fullSizeImage: NSImage?
+    let fullSizeImageID: String?
     let isLoadingFullImage: Bool
     
     func makeNSView(context: Context) -> GalleryView {
@@ -26,8 +27,8 @@ struct GalleryViewRepresentable: NSViewRepresentable {
         
         if isLoadingFullImage {
             nsView.showLoading()
-        } else if let image = fullSizeImage {
-            nsView.setFullSizeImage(image)
+        } else if let image = fullSizeImage, let imageID = fullSizeImageID {
+            nsView.setFullSizeImage(image, imageID: imageID)
         }
     }
 }

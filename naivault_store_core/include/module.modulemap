@@ -1,0 +1,4 @@
+module NaiVaultStoreCore [system] {
+  header "naivault_store_core.h"
+  export *
+}

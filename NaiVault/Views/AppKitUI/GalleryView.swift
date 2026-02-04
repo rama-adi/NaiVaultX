@@ -22,6 +22,7 @@ class GalleryView: NSView {
     private var thumbnails: [NaiVaultThumbnail] = []
     private var thumbnailButtons: [ThumbnailButton] = []
     private var currentIndex: Int = 0
+    private var loadedImageID: String?
     
     var onThumbnailIndexChanged: ((Int) -> Void)?
     var onLoadFullImage: ((String) -> Void)?
@@ -31,16 +32,18 @@ class GalleryView: NSView {
     override init(frame frameRect: NSRect) {
         // Create main image view
         mainImageView = NSImageView(frame: .zero)
-        mainImageView.imageScaling = .scaleProportionallyDown
-        mainImageView.translatesAutoresizingMaskIntoConstraints = false
+        mainImageView.imageScaling = .scaleProportionallyUpOrDown
+        mainImageView.imageAlignment = .alignCenter
         
         // Create main scroll view
         mainScrollView = NSScrollView(frame: .zero)
         mainScrollView.documentView = mainImageView
-        mainScrollView.hasVerticalScroller = true
-        mainScrollView.hasHorizontalScroller = true
+        mainScrollView.hasVerticalScroller = false
+        mainScrollView.hasHorizontalScroller = false
         mainScrollView.autohidesScrollers = true
         mainScrollView.translatesAutoresizingMaskIntoConstraints = false
+        mainScrollView.drawsBackground = true
+        mainScrollView.backgroundColor = .black
         
         // Create loading indicator
         loadingIndicator = NSProgressIndicator(frame: .zero)
@@ -131,21 +134,47 @@ class GalleryView: NSView {
         return true
     }
     
-    // MARK: - Public Methods
-    
-    func updateThumbnails(_ newThumbnails: [NaiVaultThumbnail]) {
-        self.thumbnails = newThumbnails.sorted { $0.createdAt > $1.createdAt }
-        rebuildThumbnailStrip()
-        
-        if !thumbnails.isEmpty && currentIndex < thumbnails.count {
-            selectThumbnail(at: currentIndex)
+    override func layout() {
+        super.layout()
+        // Update image view frame on layout changes
+        if mainImageView.image != nil {
+            mainImageView.frame = mainScrollView.contentView.bounds
         }
     }
     
-    func setFullSizeImage(_ image: NSImage?) {
+    // MARK: - Public Methods
+    
+    func updateThumbnails(_ newThumbnails: [NaiVaultThumbnail]) {
+        let newSorted = newThumbnails.sorted { $0.createdAt > $1.createdAt }
+        
+        // Only rebuild if thumbnails actually changed
+        let thumbnailsChanged = newSorted.count != thumbnails.count || 
+            zip(newSorted, thumbnails).contains { $0.id != $1.id }
+        
+        guard thumbnailsChanged else { return }
+        
+        self.thumbnails = newSorted
+        rebuildThumbnailStrip()
+        
+        if !thumbnails.isEmpty && currentIndex == 0 && loadedImageID == nil {
+            // Only auto-select first thumbnail on initial load
+            selectThumbnail(at: 0)
+        }
+    }
+    
+    func setFullSizeImage(_ image: NSImage?, imageID: String) {
+        // Only update if this is a new image
+        guard loadedImageID != imageID else { return }
+        loadedImageID = imageID
+        
         loadingIndicator.stopAnimation(nil)
         loadingIndicator.isHidden = true
         mainImageView.image = image
+        
+        // Make image view fill the scroll view so scaling works properly
+        if image != nil {
+            mainImageView.frame = mainScrollView.contentView.bounds
+        }
     }
     
     func showLoading() {
@@ -197,10 +226,12 @@ class GalleryView: NSView {
         // Notify delegate
         onThumbnailIndexChanged?(index)
         
-        // Request full-size image
+        // Request full-size image only if it's different from the currently loaded one
         let thumbnail = thumbnails[index]
-        showLoading()
-        onLoadFullImage?(thumbnail.id)
+        if loadedImageID != thumbnail.id {
+            showLoading()
+            onLoadFullImage?(thumbnail.id)
+        }
     }
     
     private func navigateToNext() {

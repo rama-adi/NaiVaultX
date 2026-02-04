@@ -9,9 +9,12 @@ import SwiftUI
 
 @main
 struct NaiVaultApp: App {
+    @State private var store = VaultStore()
+
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .environment(store)
         }
     }
 }

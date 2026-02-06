@@ -10,6 +10,7 @@ import SwiftUI
 /// SwiftUI wrapper for the AppKit GalleryView.
 struct GalleryViewRepresentable: NSViewRepresentable {
     let thumbnails: [NaiVaultThumbnail]
+    let onThumbnailSelected: (String) -> Void
     let onLoadFullImage: (String) -> Void
     let fullSizeImage: NSImage?
     let fullSizeImageID: String?
@@ -17,12 +18,14 @@ struct GalleryViewRepresentable: NSViewRepresentable {
     
     func makeNSView(context: Context) -> GalleryView {
         let galleryView = GalleryView(frame: .zero)
+        galleryView.onThumbnailSelected = onThumbnailSelected
         galleryView.onLoadFullImage = onLoadFullImage
         return galleryView
     }
     
     func updateNSView(_ nsView: GalleryView, context: Context) {
         nsView.updateThumbnails(thumbnails)
+        nsView.onThumbnailSelected = onThumbnailSelected
         nsView.onLoadFullImage = onLoadFullImage
         
         if isLoadingFullImage {

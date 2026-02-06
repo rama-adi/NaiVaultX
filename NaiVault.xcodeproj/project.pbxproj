@@ -8,6 +8,12 @@
 
 /* Begin PBXBuildFile section */
 		250E73582F3393E60013E0B0 /* libnaivault_store_core.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 250E73572F3393E60013E0B0 /* libnaivault_store_core.a */; };
+		2595A0432F365729003B3BCA /* Dependencies in Frameworks */ = {isa = PBXBuildFile; productRef = 2595A0422F365729003B3BCA /* Dependencies */; };
+		2595A0452F365729003B3BCA /* DependenciesMacros in Frameworks */ = {isa = PBXBuildFile; productRef = 2595A0442F365729003B3BCA /* DependenciesMacros */; };
+		2595A0482F36574C003B3BCA /* SwiftUINavigation in Frameworks */ = {isa = PBXBuildFile; productRef = 2595A0472F36574C003B3BCA /* SwiftUINavigation */; };
+		2595A04A2F36574C003B3BCA /* SwiftUINavigationCore in Frameworks */ = {isa = PBXBuildFile; productRef = 2595A0492F36574C003B3BCA /* SwiftUINavigationCore */; };
+		2595A04D2F365799003B3BCA /* CasePaths in Frameworks */ = {isa = PBXBuildFile; productRef = 2595A04C2F365799003B3BCA /* CasePaths */; };
+		2595A04F2F365799003B3BCA /* CasePathsCore in Frameworks */ = {isa = PBXBuildFile; productRef = 2595A04E2F365799003B3BCA /* CasePathsCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -41,7 +47,13 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2595A0482F36574C003B3BCA /* SwiftUINavigation in Frameworks */,
 				250E73582F3393E60013E0B0 /* libnaivault_store_core.a in Frameworks */,
+				2595A04A2F36574C003B3BCA /* SwiftUINavigationCore in Frameworks */,
+				2595A04F2F365799003B3BCA /* CasePathsCore in Frameworks */,
+				2595A0432F365729003B3BCA /* Dependencies in Frameworks */,
+				2595A0452F365729003B3BCA /* DependenciesMacros in Frameworks */,
+				2595A04D2F365799003B3BCA /* CasePaths in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -94,6 +106,12 @@
 			);
 			name = NaiVault;
 			packageProductDependencies = (
+				2595A0422F365729003B3BCA /* Dependencies */,
+				2595A0442F365729003B3BCA /* DependenciesMacros */,
+				2595A0472F36574C003B3BCA /* SwiftUINavigation */,
+				2595A0492F36574C003B3BCA /* SwiftUINavigationCore */,
+				2595A04C2F365799003B3BCA /* CasePaths */,
+				2595A04E2F365799003B3BCA /* CasePathsCore */,
 			);
 			productName = NaiVault;
 			productReference = 25BDDB232F337EF600D743C3 /* NaiVault.app */;
@@ -123,6 +141,11 @@
 			);
 			mainGroup = 25BDDB1A2F337EF600D743C3;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				2595A0412F365729003B3BCA /* XCRemoteSwiftPackageReference "swift-dependencies" */,
+				2595A0462F36574C003B3BCA /* XCRemoteSwiftPackageReference "swiftui-navigation" */,
+				2595A04B2F365799003B3BCA /* XCRemoteSwiftPackageReference "swift-case-paths" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 25BDDB242F337EF600D743C3 /* Products */;
 			projectDirPath = "";
@@ -156,6 +179,7 @@
 			outputFileListPaths = (
 			);
 			outputPaths = (
+				"$(SRCROOT)/.cargo-target/release/libnaivault_store_core.a",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -328,7 +352,6 @@
 					"@executable_path/../Frameworks",
 				);
 				LIBRARY_SEARCH_PATHS = (
-					"$(SRCROOT)/../.cargo-target/release",
 					"$(inherited)",
 					"$(PROJECT_DIR)/.cargo-target/release",
 				);
@@ -387,7 +410,6 @@
 					"@executable_path/../Frameworks",
 				);
 				LIBRARY_SEARCH_PATHS = (
-					"$(SRCROOT)/../.cargo-target/release",
 					"$(inherited)",
 					"$(PROJECT_DIR)/.cargo-target/release",
 				);
@@ -434,6 +456,66 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		2595A0412F365729003B3BCA /* XCRemoteSwiftPackageReference "swift-dependencies" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/pointfreeco/swift-dependencies";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.11.0;
+			};
+		};
+		2595A0462F36574C003B3BCA /* XCRemoteSwiftPackageReference "swiftui-navigation" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/pointfreeco/swiftui-navigation";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.5.5;
+			};
+		};
+		2595A04B2F365799003B3BCA /* XCRemoteSwiftPackageReference "swift-case-paths" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/pointfreeco/swift-case-paths";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.7.2;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		2595A0422F365729003B3BCA /* Dependencies */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2595A0412F365729003B3BCA /* XCRemoteSwiftPackageReference "swift-dependencies" */;
+			productName = Dependencies;
+		};
+		2595A0442F365729003B3BCA /* DependenciesMacros */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2595A0412F365729003B3BCA /* XCRemoteSwiftPackageReference "swift-dependencies" */;
+			productName = DependenciesMacros;
+		};
+		2595A0472F36574C003B3BCA /* SwiftUINavigation */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2595A0462F36574C003B3BCA /* XCRemoteSwiftPackageReference "swiftui-navigation" */;
+			productName = SwiftUINavigation;
+		};
+		2595A0492F36574C003B3BCA /* SwiftUINavigationCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2595A0462F36574C003B3BCA /* XCRemoteSwiftPackageReference "swiftui-navigation" */;
+			productName = SwiftUINavigationCore;
+		};
+		2595A04C2F365799003B3BCA /* CasePaths */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2595A04B2F365799003B3BCA /* XCRemoteSwiftPackageReference "swift-case-paths" */;
+			productName = CasePaths;
+		};
+		2595A04E2F365799003B3BCA /* CasePathsCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2595A04B2F365799003B3BCA /* XCRemoteSwiftPackageReference "swift-case-paths" */;
+			productName = CasePathsCore;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 25BDDB1B2F337EF600D743C3 /* Project object */;
 }

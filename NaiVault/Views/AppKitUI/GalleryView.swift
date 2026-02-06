@@ -25,6 +25,7 @@ class GalleryView: NSView {
     private var loadedImageID: String?
     
     var onThumbnailIndexChanged: ((Int) -> Void)?
+    var onThumbnailSelected: ((String) -> Void)?
     var onLoadFullImage: ((String) -> Void)?
     
     // MARK: - Initialization
@@ -226,8 +227,10 @@ class GalleryView: NSView {
         // Notify delegate
         onThumbnailIndexChanged?(index)
         
-        // Request full-size image only if it's different from the currently loaded one
         let thumbnail = thumbnails[index]
+        onThumbnailSelected?(thumbnail.id)
+
+        // Request full-size image only if it's different from the currently loaded one
         if loadedImageID != thumbnail.id {
             showLoading()
             onLoadFullImage?(thumbnail.id)
@@ -274,6 +277,9 @@ private class ThumbnailButton: NSButton {
         layer?.borderColor = NSColor.separatorColor.cgColor
         layer?.masksToBounds = true
         
+        title = ""
+        imagePosition = .imageOnly
+        setButtonType(.momentaryChange)
         isBordered = false
         
         thumbnailImageView.imageScaling = .scaleProportionallyUpOrDown

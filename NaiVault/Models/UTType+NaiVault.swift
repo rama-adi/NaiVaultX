@@ -8,7 +8,7 @@
 import UniformTypeIdentifiers
 
 extension UTType {
-    static var naivl: UTType {
+    nonisolated static var naivl: UTType {
         UTType(filenameExtension: "naivl") ?? .data
     }
 }

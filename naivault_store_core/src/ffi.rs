@@ -161,6 +161,29 @@ pub unsafe extern "C" fn naivault_store_load_thumbnails(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn naivault_store_load_thumbnails_by_category_id(
+    handle: *mut VaultHandle,
+    category_id: *const c_char,
+    limit: usize,
+    offset: usize,
+    error_out: *mut *mut c_char,
+) -> *mut c_char {
+    match load_thumbnails_by_category_id(handle, category_id, limit, offset) {
+        Ok(payload) => match CString::new(payload) {
+            Ok(c_string) => c_string.into_raw(),
+            Err(_) => {
+                write_error(error_out, "failed to encode thumbnail payload");
+                ptr::null_mut()
+            }
+        },
+        Err(message) => {
+            write_error(error_out, &message);
+            ptr::null_mut()
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn naivault_store_load_categories(
     handle: *mut VaultHandle,
     error_out: *mut *mut c_char,
@@ -349,6 +372,24 @@ fn load_thumbnails(
         .map_err(|_| String::from("vault mutex poisoned"))?;
     let payload = guard
         .load_thumbnails(limit, offset)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&payload).map_err(|e| format!("serialize thumbnails failed: {e}"))
+}
+
+fn load_thumbnails_by_category_id(
+    handle: *mut VaultHandle,
+    category_id: *const c_char,
+    limit: usize,
+    offset: usize,
+) -> Result<String, String> {
+    let handle = handle_ref(handle)?;
+    let category_id = required_cstr(category_id, "category_id")?;
+    let guard = handle
+        .inner
+        .lock()
+        .map_err(|_| String::from("vault mutex poisoned"))?;
+    let payload = guard
+        .load_thumbnails_by_category_id(&category_id, limit, offset)
         .map_err(|e| e.to_string())?;
     serde_json::to_string(&payload).map_err(|e| format!("serialize thumbnails failed: {e}"))
 }

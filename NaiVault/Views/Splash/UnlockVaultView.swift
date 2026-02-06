@@ -11,117 +11,124 @@ struct UnlockVaultView: View {
     @Bindable var store: VaultStore
     @Binding var isPresented: Bool
     @State private var showingImporter = false
-    @State private var needsPassword = false
-    @State private var attemptedNoPassword = false
+    @Environment(\.dismissWindow) private var dismissWindow
     
     var body: some View {
-        VStack(spacing: 0) {
-                Spacer()
-                
-                VStack(spacing: 24) {
-                    // Header
-                    HStack {
-                        Spacer()
+        Form {
+            Section {
+                VStack(spacing: 16) {
+                    Image(systemName: "lock.shield")
+                        .font(.system(size: 56))
+                        .foregroundStyle(.blue)
+                    
+                    VStack(spacing: 8) {
+                        Text("Open Vault")
+                            .font(.system(size: 28, weight: .bold, design: .rounded))
                         
-                        Button {
-                            isPresented = false
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.title2)
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    
-                    VStack(spacing: 16) {
-                        Image(systemName: needsPassword ? "lock.fill" : "folder.fill.badge.gearshape")
-                            .font(.system(size: 56))
-                            .foregroundStyle(.blue)
-                            .symbolEffect(.bounce, value: needsPassword)
-                        
-                        Text(needsPassword ? "Password Required" : "Open Vault")
-                            .font(.title2.bold())
-                    }
-                    
-                    // Vault file info
-                    if let vaultURL = store.vaultURL {
-                        VStack(spacing: 8) {
-                            Text(vaultURL.lastPathComponent)
-                                .font(.headline)
-                            Text(vaultURL.path)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                                .frame(maxWidth: 300)
-                        }
-                        .padding(.horizontal)
-                    }
-                    
-                    // Password field (if needed)
-                    if needsPassword {
-                        VStack(spacing: 12) {
-                            SecureField("Enter master password", text: $store.masterPassword)
-                                .textFieldStyle(.plain)
-                                .font(.body)
-                                .padding()
-                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-                                .textContentType(.password)
-                                .submitLabel(.go)
-                                .onSubmit {
-                                    unlockWithPassword()
-                                }
-                            
-                            Button {
-                                unlockWithPassword()
-                            } label: {
-                                HStack {
-                                    if store.isBusy {
-                                        ProgressView()
-                                            .controlSize(.small)
-                                    }
-                                    Text(store.isBusy ? "Unlocking..." : "Unlock")
-                                        .font(.headline)
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding()
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(store.isBusy || store.masterPassword.isEmpty)
-                        }
-                        .transition(.opacity.combined(with: .scale))
-                    } else {
-                        Button {
-                            showingImporter = true
-                        } label: {
-                            HStack {
-                                Image(systemName: "folder")
-                                Text(store.vaultURL == nil ? "Select Vault File" : "Change Vault File")
-                                    .font(.headline)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                    
-                    // Error message
-                    if !store.statusMessage.isEmpty && !store.isVaultOpen && attemptedNoPassword {
-                        Text(store.statusMessage)
-                            .font(.caption)
-                            .foregroundStyle(.red)
+                        Text("Choose a vault and unlock with the matching security mode")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
-                            .padding(.horizontal)
-                            .transition(.opacity)
                     }
                 }
-                .padding(32)
-                .frame(maxWidth: 400)
-                
-                Spacer()
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 20)
             }
-            .padding()
-            .fileImporter(
+
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(store.vaultURL?.lastPathComponent ?? "Default vault location")
+                        .font(.callout.weight(.semibold))
+                    Text(store.vaultURL?.path ?? store.vaultPath)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                HStack(spacing: 10) {
+                    Button(store.vaultURL == nil ? "Select Vault File" : "Change Vault File") {
+                        showingImporter = true
+                    }
+                    .buttonStyle(.bordered)
+
+                    if store.vaultURL != nil {
+                        Button("Use Default") {
+                            store.vaultURL = nil
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+            } header: {
+                Text("Vault File")
+            }
+
+            Section {
+                Picker("Security Mode", selection: $store.lockMode) {
+                    Label("Open", systemImage: "lock.open")
+                        .tag(NaiVaultLockMode.open)
+                    Label("Password", systemImage: "lock.fill")
+                        .tag(NaiVaultLockMode.masterPassword)
+                }
+                .pickerStyle(.segmented)
+
+                if store.lockMode == .masterPassword {
+                    SecureField("Enter master password", text: $store.masterPassword)
+                        .textContentType(.password)
+                        .submitLabel(.go)
+                        .onSubmit {
+                            unlockVault()
+                        }
+                }
+            } header: {
+                Text("Security Mode")
+            }
+
+            if shouldShowStatus {
+                Section {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .foregroundStyle(statusColor)
+                        Text(store.statusMessage)
+                            .font(.caption)
+                            .foregroundStyle(statusColor)
+                    }
+                }
+            }
+            
+            Section {
+                HStack {
+                    Spacer()
+                    Button("Cancel") {
+                        dismissWindow(id: "unlockVault")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+
+                    Button {
+                        unlockVault()
+                    } label: {
+                        HStack(spacing: 8) {
+                            if store.isBusy {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
+                            Text(store.isBusy ? "Opening..." : "Open Vault")
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(store.isBusy || (store.lockMode == .masterPassword && store.masterPassword.isEmpty))
+                    .keyboardShortcut(.defaultAction)
+                    Spacer()
+                }
+                .padding(.vertical, 10)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 500, height: 580)
+        .fileImporter(
             isPresented: $showingImporter,
             allowedContentTypes: [.naivl],
             allowsMultipleSelection: false
@@ -130,7 +137,6 @@ struct UnlockVaultView: View {
             case .success(let urls):
                 if let url = urls.first {
                     store.selectVaultURL(url)
-                    tryUnlock()
                 }
             case .failure(let error):
                 store.statusMessage = "File selection failed: \(error)"
@@ -138,47 +144,33 @@ struct UnlockVaultView: View {
         }
         .onChange(of: store.isVaultOpen) { oldValue, newValue in
             if newValue {
-                isPresented = false
+                dismissWindow(id: "unlockVault")
             }
         }
         .onAppear {
-            if store.vaultURL == nil {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    showingImporter = true
-                }
-            } else {
-                tryUnlock()
-            }
+            store.lockMode = .open
+            store.masterPassword = ""
         }
     }
-    
-    private func tryUnlock() {
-        guard store.vaultURL != nil else { return }
-        
-        // Try without password first
-        store.lockMode = .open
-        store.masterPassword = ""
-        attemptedNoPassword = true
-        
-        Task {
-            store.unlockVault()
-            
-            // Wait a bit for the unlock attempt
-            try? await Task.sleep(for: .seconds(0.5))
-            
-            await MainActor.run {
-                if !store.isVaultOpen && !store.isBusy {
-                    // Failed without password, show password field
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
-                        needsPassword = true
-                        store.lockMode = .masterPassword
-                    }
-                }
-            }
-        }
+
+    private var shouldShowStatus: Bool {
+        !store.statusMessage.isEmpty && store.statusMessage != "Vault closed."
     }
-    
-    private func unlockWithPassword() {
+
+    private var statusColor: Color {
+        if store.statusMessage.hasPrefix("Unlock failed")
+            || store.statusMessage.hasPrefix("Provide a master password")
+            || store.statusMessage.hasPrefix("File selection failed")
+        {
+            return .red
+        }
+        return .secondary
+    }
+
+    private func unlockVault() {
+        if store.lockMode == .open {
+            store.masterPassword = ""
+        }
         store.unlockVault()
     }
 }
@@ -188,11 +180,9 @@ struct UnlockVaultView: View {
 }
 #Preview("Password Required") {
     @Previewable @State var store = VaultStore()
-    @Previewable @State var needsPassword = true
     
     UnlockVaultView(store: store, isPresented: .constant(true))
         .onAppear {
             store.vaultURL = URL(fileURLWithPath: "/Users/test/Documents/my-vault.naivl")
         }
 }
-

@@ -1,0 +1,376 @@
+//
+//  ImageGalleryView.swift
+//  NaiVault
+//
+//  Created by Rama Adi Nugraha on 05/02/26.
+//
+
+import SwiftUI
+
+/// Reusable component for displaying images in grid or gallery mode
+struct ImageGalleryView: View {
+    let store: VaultStore
+    let categoryID: String?
+    @AppStorage("prefersFastMetadataPath") private var prefersFastMetadataPath = true
+    
+    @State private var thumbnails: [NaiVaultThumbnail] = []
+    @State private var isLoadingThumbnails = false
+    @State private var viewMode: ViewMode = .thumbnail
+    @State private var selectedThumbnail: NaiVaultThumbnail?
+    @State private var fullSizeImage: NSImage?
+    @State private var fullSizeImageID: String?
+    @State private var isLoadingFullImage = false
+    @State private var isInspectorPresented = false
+    @State private var selectedMetadata: NovelAICommentMetadata?
+    @State private var assigningCategoryIDs: Set<String> = []
+    @State private var fullImageLoadTask: Task<Void, Never>?
+    @State private var debouncedLoadTask: Task<Void, Never>?
+    @State private var pendingFullImageID: String?
+    @State private var isFullImageLoadInFlight = false
+    private let runtimeCache = FullImageRuntimeCache.shared
+    
+    enum ViewMode: String, CaseIterable {
+        case thumbnail
+        case gallery
+    }
+    
+    var body: some View {
+        VStack(spacing: 0) {
+            if isLoadingThumbnails {
+                loadingStateView
+            } else if thumbnails.isEmpty {
+                noImagesStateView
+            } else {
+                if viewMode == .thumbnail {
+                    ThumbnailGridViewRepresentable(
+                        thumbnails: thumbnails,
+                        onThumbnailSelected: { thumbnail in
+                            DispatchQueue.main.async {
+                                selectedThumbnail = thumbnail
+                            }
+                        }
+                    )
+                } else {
+                    GalleryViewRepresentable(
+                        thumbnails: thumbnails,
+                        onThumbnailSelected: { imageID in
+                            if let matched = thumbnails.first(where: { $0.id == imageID }) {
+                                DispatchQueue.main.async {
+                                    selectedThumbnail = matched
+                                }
+                            }
+                        },
+                        onLoadFullImage: { imageID in
+                            enqueueFullSizeImageLoad(imageID: imageID)
+                        },
+                        fullSizeImage: fullSizeImage,
+                        fullSizeImageID: fullSizeImageID,
+                        isLoadingFullImage: isLoadingFullImage
+                    )
+                }
+            }
+        }
+        .ignoresSafeArea(edges: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .toolbar(id: "image-gallery-toolbar") {
+            if store.isVaultOpen {
+                ToolbarItem(id: "view-mode", placement: .secondaryAction) {
+                    Picker("View Mode", selection: $viewMode) {
+                        Image(systemName: "square.grid.3x3")
+                            .tag(ViewMode.thumbnail)
+                        
+                        Image(systemName: "photo.on.rectangle")
+                            .tag(ViewMode.gallery)
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                ToolbarItem(id: "toggle-inspector", placement: .secondaryAction) {
+                    Button {
+                        isInspectorPresented.toggle()
+                    } label: {
+                        Label("Inspector", systemImage: "sidebar.trailing")
+                    }
+                    .disabled(selectedThumbnail == nil)
+                }
+
+                ToolbarItem(id: "performance-menu", placement: .secondaryAction) {
+                    Menu("Performance") {
+                        Toggle("Fast Metadata Path", isOn: $prefersFastMetadataPath)
+                    }
+                }
+
+                ToolbarSpacer(.flexible)
+            }
+        }
+        .inspector(isPresented: $isInspectorPresented) {
+            ImageInspectorView(
+                thumbnail: selectedThumbnail,
+                allCategories: store.categories,
+                metadata: selectedMetadata,
+                assigningCategoryIDs: assigningCategoryIDs,
+                onAssignCategory: { categoryID in
+                    assignSelectedImageToCategory(categoryID: categoryID)
+                }
+            )
+        }
+        .onAppear {
+            if store.isVaultOpen {
+                if store.categories.isEmpty {
+                    store.loadCategories()
+                }
+                loadThumbnails()
+            }
+        }
+        .onChange(of: store.isVaultOpen) { _, isOpen in
+            if isOpen {
+                store.loadCategories()
+                loadThumbnails()
+            }
+        }
+        .onChange(of: categoryID) { _, _ in
+            if store.isVaultOpen {
+                loadThumbnails()
+            }
+        }
+        .onChange(of: isInspectorPresented) { _, isPresented in
+            guard isPresented, selectedMetadata == nil, let imageID = selectedThumbnail?.id else { return }
+            enqueueFullSizeImageLoad(imageID: imageID, force: true, immediate: true)
+        }
+        .onDisappear {
+            fullImageLoadTask?.cancel()
+            debouncedLoadTask?.cancel()
+            pendingFullImageID = nil
+            isFullImageLoadInFlight = false
+        }
+    }
+    
+    // MARK: - Loading States
+    
+    @ViewBuilder
+    private var loadingStateView: some View {
+        if #available(macOS 26, *) {
+            VStack(spacing: 16) {
+                ProgressView()
+                    .scaleEffect(1.5)
+                Text("Loading images...")
+                    .foregroundStyle(.secondary)
+            }
+            .padding(32)
+            .glassEffect(.regular, in: .rect(cornerRadius: 16))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: 16) {
+                ProgressView()
+                    .scaleEffect(1.5)
+                Text("Loading images...")
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+    
+    @ViewBuilder
+    private var noImagesStateView: some View {
+        if #available(macOS 26, *) {
+            VStack(spacing: 24) {
+                Image(systemName: "photo.on.rectangle.angled")
+                    .font(.system(size: 64))
+                    .foregroundStyle(.secondary)
+                
+                Text("No Images Yet")
+                    .font(.title.bold())
+                
+                Text(categoryID == nil ? "Upload your first image to get started" : "No images in this category yet")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(40)
+            .glassEffect(.regular, in: .rect(cornerRadius: 24))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: 24) {
+                Image(systemName: "photo.on.rectangle.angled")
+                    .font(.system(size: 64))
+                    .foregroundStyle(.secondary)
+                
+                Text("No Images Yet")
+                    .font(.title.bold())
+                
+                Text(categoryID == nil ? "Upload your first image to get started" : "No images in this category yet")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+    
+    // MARK: - Data Loading
+    
+    /// Loads thumbnails from the vault, optionally filtered by category
+    private func loadThumbnails() {
+        
+        
+        Task {
+            await MainActor.run {
+                isLoadingThumbnails = true
+            }
+            
+            do {
+                let page: NaiVaultThumbnailPage
+                
+                // Use category-specific API if categoryID is provided
+                if let categoryID = categoryID {
+                    page = try await store.loadThumbnailsByCategoryID(categoryID, limit: 1000, offset: 0)
+                    print("✓ Loaded \(page.items.count) thumbnails for category \(categoryID) (total: \(page.total))")
+                } else {
+                    page = try await store.loadThumbnails(limit: 1000, offset: 0)
+                    print("✓ Loaded \(page.items.count) thumbnails (total: \(page.total))")
+                }
+                
+                await MainActor.run {
+                    self.thumbnails = page.items
+                    if let currentSelectionID = selectedThumbnail?.id {
+                        selectedThumbnail = page.items.first(where: { $0.id == currentSelectionID })
+                    }
+                    isLoadingThumbnails = false
+                }
+            } catch {
+                await MainActor.run {
+                    isLoadingThumbnails = false
+                }
+                print("ERROR: Failed to load thumbnails: \(error.localizedDescription)")
+            }
+        }
+    }
+    
+    private func enqueueFullSizeImageLoad(imageID: String, force: Bool = false, immediate: Bool = false) {
+        let isSameImage = fullSizeImageID == imageID
+        if isSameImage && (!force || selectedMetadata != nil || !isInspectorPresented) {
+            return
+        }
+
+        pendingFullImageID = imageID
+        if immediate {
+            processPendingFullImageLoad()
+            return
+        }
+
+        debouncedLoadTask?.cancel()
+        debouncedLoadTask = Task {
+            try? await Task.sleep(nanoseconds: 45_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                processPendingFullImageLoad()
+            }
+        }
+    }
+
+    private func processPendingFullImageLoad() {
+        guard !isFullImageLoadInFlight, let imageID = pendingFullImageID else { return }
+        pendingFullImageID = nil
+        isFullImageLoadInFlight = true
+
+        let shouldParseMetadata = !prefersFastMetadataPath || isInspectorPresented
+        let metadataLookup = runtimeCache.metadata(for: imageID)
+        if let cachedImage = runtimeCache.image(for: imageID),
+           !(shouldParseMetadata && {
+               if case .missing = metadataLookup { return true }
+               return false
+           }()) {
+            fullSizeImage = cachedImage
+            fullSizeImageID = imageID
+            if case .parsed(let metadata) = metadataLookup {
+                selectedMetadata = metadata
+            }
+            isLoadingFullImage = false
+            isFullImageLoadInFlight = false
+            processPendingFullImageLoad()
+            return
+        }
+
+        fullImageLoadTask?.cancel()
+        fullImageLoadTask = Task {
+            await MainActor.run {
+                isLoadingFullImage = true
+                fullSizeImage = nil
+                fullSizeImageID = nil
+                selectedMetadata = nil
+            }
+
+            do {
+                let fullImage = try await store.loadFullImage(id: imageID)
+                guard !Task.isCancelled else { return }
+                let shouldParseMetadata = await MainActor.run { !prefersFastMetadataPath || isInspectorPresented }
+                let metadata: NovelAICommentMetadata?
+                if shouldParseMetadata {
+                    switch runtimeCache.metadata(for: imageID) {
+                    case .parsed(let cachedMetadata):
+                        metadata = cachedMetadata
+                    case .missing:
+                        let parsed = ImageImportSupport.extractNovelAIMetadata(from: fullImage.imageData)
+                        metadata = parsed.0
+                        runtimeCache.setMetadata(metadata, for: imageID)
+                    }
+                } else {
+                    metadata = nil
+                }
+
+                await MainActor.run {
+                    guard !Task.isCancelled else { return }
+                    if let nsImage = NSImage(data: fullImage.imageData) {
+                        runtimeCache.setImage(nsImage, for: imageID, byteCount: fullImage.imageData.count)
+                        fullSizeImage = nsImage
+                        fullSizeImageID = imageID
+                        if shouldParseMetadata {
+                            selectedMetadata = metadata
+                        }
+                    }
+                    isLoadingFullImage = false
+                    isFullImageLoadInFlight = false
+                    processPendingFullImageLoad()
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    isLoadingFullImage = false
+                    isFullImageLoadInFlight = false
+                    processPendingFullImageLoad()
+                }
+                print("ERROR: Failed to load full-size image: \(error.localizedDescription)")
+            }
+        }
+    }
+    
+    /// Reloads thumbnails (can be called from parent views after upload/deletion)
+    func reload() {
+        loadThumbnails()
+    }
+
+    private func assignSelectedImageToCategory(categoryID: String) {
+        guard let imageID = selectedThumbnail?.id else { return }
+        guard !assigningCategoryIDs.contains(categoryID) else { return }
+
+        assigningCategoryIDs.insert(categoryID)
+
+        Task {
+            do {
+                try await store.assignImageToCategory(imageID: imageID, categoryID: categoryID)
+                await MainActor.run {
+                    assigningCategoryIDs.remove(categoryID)
+                    store.loadCategories()
+                    loadThumbnails()
+                }
+            } catch {
+                await MainActor.run {
+                    _ = assigningCategoryIDs.remove(categoryID)
+                }
+                print("ERROR: Failed to assign category: \(error.localizedDescription)")
+            }
+        }
+    }
+}
+
+#Preview {
+    ImageGalleryView(store: VaultStore.previewUnlockedSeeded(), categoryID: nil)
+}

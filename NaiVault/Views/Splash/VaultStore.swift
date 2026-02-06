@@ -1,17 +1,12 @@
-//
-//  VaultStore.swift
-//  NaiVault
-//
-//  Created by Rama Adi Nugraha on 04/02/26.
-//
-
 import Foundation
 import Observation
 
 @Observable
 @MainActor
 final class VaultStore {
-    var actor: NaiVaultActor?
+    private var session: VaultSession?
+    private let vaultClient: VaultClient
+
     var lockMode: NaiVaultLockMode = .open
     var masterPassword = ""
     var categoryTitle = ""
@@ -22,8 +17,12 @@ final class VaultStore {
     var categories: [NaiVaultCategory] = []
     var captions: [NaiVaultCaption] = []
 
+    init(vaultClient: VaultClient = .liveValue) {
+        self.vaultClient = vaultClient
+    }
+
     var isVaultOpen: Bool {
-        actor != nil
+        session != nil
     }
 
     var vaultPath: String {
@@ -58,7 +57,9 @@ final class VaultStore {
         let selectedURL = vaultURL
         let defaultPath = defaultVaultPath
         let mode = lockMode
-        Task.detached(priority: .userInitiated) { [password] in
+        let vaultClient = self.vaultClient
+
+        Task { [password] in
             do {
                 let path: String
                 if let selectedURL {
@@ -72,17 +73,15 @@ final class VaultStore {
                 } else {
                     path = defaultPath
                 }
-                let newActor = try NaiVaultActor(createAt: path, lockMode: mode, masterPassword: password)
-                await MainActor.run {
-                    self.actor = newActor
-                    self.statusMessage = "Vault created at \(path)."
-                    self.isBusy = false
-                }
+
+                let createdSession = try await vaultClient.create(path, mode, password)
+
+                self.session = createdSession
+                self.statusMessage = "Vault created at \(path)."
+                self.isBusy = false
             } catch {
-                await MainActor.run {
-                    self.statusMessage = "Create failed: \(error)"
-                    self.isBusy = false
-                }
+                self.statusMessage = "Create failed: \(error)"
+                self.isBusy = false
             }
         }
     }
@@ -99,7 +98,9 @@ final class VaultStore {
 
         let selectedURL = vaultURL
         let defaultPath = defaultVaultPath
-        Task.detached(priority: .userInitiated) { [password] in
+        let vaultClient = self.vaultClient
+
+        Task { [password] in
             do {
                 let path: String
                 if let selectedURL {
@@ -113,32 +114,33 @@ final class VaultStore {
                 } else {
                     path = defaultPath
                 }
-                let newActor = try NaiVaultActor(unlockAt: path, masterPassword: password)
-                await MainActor.run {
-                    self.actor = newActor
-                    self.statusMessage = "Vault unlocked from \(path)."
-                    self.isBusy = false
-                }
+
+                let unlockedSession = try await vaultClient.unlock(path, password)
+                self.session = unlockedSession
+                self.statusMessage = "Vault unlocked from \(path)."
+                self.isBusy = false
             } catch {
-                await MainActor.run {
-                    self.statusMessage = "Unlock failed: \(error)"
-                    self.isBusy = false
-                }
+                self.statusMessage = "Unlock failed: \(error)"
+                self.isBusy = false
             }
         }
     }
 
     func closeVault() {
-        let currentActor = actor
-        actor = nil
+        let session = self.session
+        self.session = nil
         vaultURL = nil
         masterPassword = ""
         categoryTitle = ""
         lastCategoryID = ""
+        categories = []
+        captions = []
         statusMessage = "Vault closed."
 
-        if let currentActor {
-            Task { await currentActor.close() }
+        if let session {
+            Task {
+                await session.close()
+            }
         }
     }
 
@@ -148,7 +150,7 @@ final class VaultStore {
     }
 
     func addCategory() {
-        guard let actor else {
+        guard let session else {
             statusMessage = "Open the vault before adding a category."
             return
         }
@@ -162,68 +164,63 @@ final class VaultStore {
         isBusy = true
         statusMessage = "Adding category..."
 
-        Task.detached(priority: .userInitiated) { [actor, title] in
+        Task {
             do {
-                let categoryID = try await actor.addCategory(title: title)
-                let loadedCategories = try await actor.loadCategories()
-                await MainActor.run {
-                    self.lastCategoryID = categoryID
-                    self.categoryTitle = ""
-                    self.categories = loadedCategories
-                    self.statusMessage = "Category added with ID \(categoryID)."
-                    self.isBusy = false
-                }
+                let categoryID = try await session.addCategory(title)
+                let loadedCategories = try await session.loadCategories()
+
+                self.lastCategoryID = categoryID
+                self.categoryTitle = ""
+                self.categories = loadedCategories
+                self.statusMessage = "Category added with ID \(categoryID)."
+                self.isBusy = false
             } catch {
-                await MainActor.run {
-                    self.statusMessage = "Add category failed: \(error)"
-                    self.isBusy = false
-                }
+                self.statusMessage = "Add category failed: \(error)"
+                self.isBusy = false
             }
         }
     }
 
     func loadCategories() {
-        guard let actor else {
+        guard let session else {
             statusMessage = "Open the vault before loading categories."
             return
         }
 
-        Task.detached(priority: .userInitiated) { [actor] in
+        Task {
             do {
-                let loadedCategories = try await actor.loadCategories()
-                await MainActor.run {
-                    self.categories = loadedCategories
-                }
+                self.categories = try await session.loadCategories()
             } catch {
-                await MainActor.run {
-                    self.statusMessage = "Load categories failed: \(error)"
-                }
+                self.statusMessage = "Load categories failed: \(error)"
             }
         }
     }
 
     func loadCaptions() {
-        guard let actor else {
+        guard let session else {
             statusMessage = "Open the vault before loading captions."
             return
         }
 
-        Task.detached(priority: .userInitiated) { [actor] in
+        Task {
             do {
-                let loadedCaptions = try await actor.loadCaptions()
-                await MainActor.run {
-                    self.captions = loadedCaptions
-                }
+                self.captions = try await session.loadCaptions()
             } catch {
-                await MainActor.run {
-                    self.statusMessage = "Load captions failed: \(error)"
-                }
+                self.statusMessage = "Load captions failed: \(error)"
             }
         }
     }
+    
+    @discardableResult
+    func loadCaptionsNow() async throws -> [NaiVaultCaption] {
+        guard let session else { throw NaiVaultActorError.closed }
+        let loadedCaptions = try await session.loadCaptions()
+        self.captions = loadedCaptions
+        return loadedCaptions
+    }
 
     func deleteCategory(id: String) {
-        guard let actor else {
+        guard let session else {
             statusMessage = "Open the vault before deleting a category."
             return
         }
@@ -231,25 +228,42 @@ final class VaultStore {
         isBusy = true
         statusMessage = "Deleting category..."
 
-        Task.detached(priority: .userInitiated) { [actor] in
+        Task {
             do {
-                let wasDeleted = try await actor.deleteCategory(id: id)
-                let loadedCategories = try await actor.loadCategories()
-                await MainActor.run {
-                    self.categories = loadedCategories
-                    if wasDeleted {
-                        self.statusMessage = "Category deleted successfully."
-                    } else {
-                        self.statusMessage = "Category not found."
-                    }
-                    self.isBusy = false
-                }
+                let wasDeleted = try await session.deleteCategory(id)
+                self.categories = try await session.loadCategories()
+
+                self.statusMessage = wasDeleted ? "Category deleted successfully." : "Category not found."
+                self.isBusy = false
             } catch {
-                await MainActor.run {
-                    self.statusMessage = "Delete category failed: \(error)"
-                    self.isBusy = false
-                }
+                self.statusMessage = "Delete category failed: \(error)"
+                self.isBusy = false
             }
         }
+    }
+
+    func insertImage(_ input: NaiVaultImageInput) async throws -> String {
+        guard let session else { throw NaiVaultActorError.closed }
+        return try await session.insertImage(input)
+    }
+
+    func assignImageToCategory(imageID: String, categoryID: String) async throws {
+        guard let session else { throw NaiVaultActorError.closed }
+        try await session.assignImageToCategory(imageID, categoryID)
+    }
+
+    func loadThumbnails(limit: Int = 60, offset: Int = 0) async throws -> NaiVaultThumbnailPage {
+        guard let session else { throw NaiVaultActorError.closed }
+        return try await session.loadThumbnails(limit, offset)
+    }
+
+    func loadThumbnailsByCategoryID(_ categoryID: String, limit: Int = 60, offset: Int = 0) async throws -> NaiVaultThumbnailPage {
+        guard let session else { throw NaiVaultActorError.closed }
+        return try await session.loadThumbnailsByCategoryID(categoryID, limit, offset)
+    }
+
+    func loadFullImage(id: String) async throws -> NaiVaultFullImage {
+        guard let session else { throw NaiVaultActorError.closed }
+        return try await session.loadFullImage(id)
     }
 }

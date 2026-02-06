@@ -52,6 +52,12 @@ char *naivault_store_load_thumbnails(VaultHandle *handle,
                                      size_t offset,
                                      char **error_out);
 
+char *naivault_store_load_thumbnails_by_category_id(VaultHandle *handle,
+                                                    const char *category_id,
+                                                    size_t limit,
+                                                    size_t offset,
+                                                    char **error_out);
+
 char *naivault_store_load_categories(VaultHandle *handle, char **error_out);
 
 char *naivault_store_load_captions(VaultHandle *handle, char **error_out);

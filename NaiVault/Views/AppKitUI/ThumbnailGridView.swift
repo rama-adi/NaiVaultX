@@ -16,6 +16,7 @@ class ThumbnailGridView: NSView {
     private let scrollView: NSScrollView
     private let collectionView: NSCollectionView
     private var thumbnails: [NaiVaultThumbnail] = []
+    private var selectedThumbnailID: String?
     
     var onThumbnailSelected: ((NaiVaultThumbnail) -> Void)?
     
@@ -34,6 +35,9 @@ class ThumbnailGridView: NSView {
         collectionView.isSelectable = true
         collectionView.allowsMultipleSelection = false
         collectionView.backgroundColors = [.clear]
+        // Keep document width pinned to the visible clip width so rows left-align
+        // consistently even when there are only a few items.
+        collectionView.autoresizingMask = [.width]
         
         // Configure flow layout
         let flowLayout = NSCollectionViewFlowLayout()
@@ -80,13 +84,37 @@ class ThumbnailGridView: NSView {
     /// Updates the grid with new thumbnails sorted by creation date (newest first).
     func updateThumbnails(_ newThumbnails: [NaiVaultThumbnail]) {
         // Sort by created_at descending (newest first)
-        self.thumbnails = newThumbnails.sorted { $0.createdAt > $1.createdAt }
+        let sorted = newThumbnails.sorted { $0.createdAt > $1.createdAt }
+        let idsChanged = sorted.count != thumbnails.count || zip(sorted, thumbnails).contains { $0.id != $1.id }
+        self.thumbnails = sorted
+
+        guard idsChanged else {
+            restoreSelectionIfPossible()
+            return
+        }
+
+        // Ensure size is up to date before reload so item sizing uses current width.
+        syncCollectionViewWidthToClipView()
         collectionView.reloadData()
+        restoreSelectionIfPossible()
     }
     
     override func layout() {
         super.layout()
+        syncCollectionViewWidthToClipView()
         updateItemSize()
+    }
+
+    private func syncCollectionViewWidthToClipView() {
+        let clipBounds = scrollView.contentView.bounds
+        let targetSize = NSSize(
+            width: max(clipBounds.width, 0),
+            height: max(collectionView.frame.height, clipBounds.height)
+        )
+        if collectionView.frame.size != targetSize {
+            collectionView.setFrameSize(targetSize)
+            collectionView.collectionViewLayout?.invalidateLayout()
+        }
     }
     
     private func updateItemSize() {
@@ -116,6 +144,16 @@ class ThumbnailGridView: NSView {
         
         // Square items
         flowLayout.itemSize = NSSize(width: itemWidth, height: itemWidth)
+    }
+
+    private func restoreSelectionIfPossible() {
+        guard let selectedThumbnailID,
+              let index = thumbnails.firstIndex(where: { $0.id == selectedThumbnailID }) else {
+            collectionView.deselectAll(nil)
+            return
+        }
+
+        collectionView.selectItems(at: [IndexPath(item: index, section: 0)], scrollPosition: [])
     }
 }
 
@@ -151,6 +189,7 @@ extension ThumbnailGridView: NSCollectionViewDelegate {
     ) {
         guard let indexPath = indexPaths.first else { return }
         let thumbnail = thumbnails[indexPath.item]
+        selectedThumbnailID = thumbnail.id
         onThumbnailSelected?(thumbnail)
     }
 }

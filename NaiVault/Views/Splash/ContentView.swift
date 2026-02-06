@@ -28,5 +28,10 @@ struct ContentView: View {
 
 #Preview {
     ContentView()
-        .environment(VaultStore())
+        .environment(VaultStore.previewLocked())
+}
+
+#Preview("Unlocked Empty") {
+    ContentView()
+        .environment(VaultStore.previewUnlockedEmpty())
 }

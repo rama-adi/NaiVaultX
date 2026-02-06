@@ -9,103 +9,134 @@ import SwiftUI
 
 struct SplashView: View {
     @Bindable var store: VaultStore
-    @State private var showingCreateView = false
-    @State private var showingUnlockView = false
+    @AppStorage("hasSeenWelcomeToNaiVault") private var hasSeenWelcomeToNaiVault = false
+    @State private var presentedSheet: PresentedSheet?
+
+    private enum PresentedSheet: String, Identifiable {
+        case welcome
+        case create
+        case unlock
+
+        var id: String { rawValue }
+    }
+    
+    @Environment(\.openWindow) private var openWindow
     
     var body: some View {
-        ZStack {
-            // Background gradient
-            LinearGradient(
-                colors: [.blue.opacity(0.3), .purple.opacity(0.2)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+        VStack(spacing: 0) {
+            Spacer()
             
-            VStack(spacing: 40) {
-                Spacer()
-                
+            VStack(spacing: 24) {
                 // App icon and title
-                VStack(spacing: 16) {
-                    Image(systemName: "lock.shield.fill")
-                        .font(.system(size: 80))
-                        .foregroundStyle(.blue)
-                        .symbolEffect(.pulse, options: .repeating)
-                    
+                Image(systemName: "lock.shield.fill")
+                    .font(.system(size: 64))
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [.blue, .cyan],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                
+                VStack(spacing: 8) {
                     Text("NaiVault")
-                        .font(.system(size: 48, weight: .bold, design: .rounded))
+                        .font(.system(size: 38, weight: .bold, design: .rounded))
                     
-                    Text("Secure Your Data")
+                    Text("Secure image vault for NovelAI workflows")
                         .font(.title3)
                         .foregroundStyle(.secondary)
                 }
-                .padding(.bottom, 40)
                 
                 // Action buttons
-                VStack(spacing: 16) {
-                    Button {
-                        showingUnlockView = true
-                    } label: {
-                        HStack {
-                            Image(systemName: "folder.badge.gearshape")
-                                .font(.title2)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Open Vault")
-                                    .font(.headline)
-                                Text("Select and unlock a vault file")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(20)
-                        .frame(maxWidth: .infinity)
+                VStack(spacing: 12) {
+                    actionRow(
+                        icon: "folder.badge.gearshape",
+                        title: "Open Existing Vault",
+                        detail: "Open and manage your existing .naivl vault file"
+                    ) {
+                        openWindow(id: "unlockVault")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
                     
-                    Button {
-                        showingCreateView = true
-                    } label: {
-                        HStack {
-                            Image(systemName: "plus.circle.fill")
-                                .font(.title2)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Create New Vault")
-                                    .font(.headline)
-                                Text("Set up a new secure vault")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(20)
-                        .frame(maxWidth: .infinity)
+                    actionRow(
+                        icon: "plus.square.on.square",
+                        title: "Create New Vault",
+                        detail: "Create a new encrypted vault file and start importing images"
+                    ) {
+                        openWindow(id: "createVault")
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
                 }
-                .padding(.horizontal, 32)
-                
-                Spacer()
-                
-                // Footer
-                Text("Your data, encrypted and protected")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                .padding(.top, 16)
+                .frame(width: 460)
+            }
+            
+            Spacer()
+            Spacer()
+            
+            // Status message if needed
+            if store.isBusy || !store.statusMessage.isEmpty {
+                statusText
                     .padding(.bottom, 20)
             }
         }
-        .sheet(isPresented: $showingCreateView) {
-            CreateVaultView(store: store, isPresented: $showingCreateView)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onAppear {
+            if !hasSeenWelcomeToNaiVault {
+                openWindow(id: "welcome")
+                hasSeenWelcomeToNaiVault = true
+            }
         }
-        .sheet(isPresented: $showingUnlockView) {
-            UnlockVaultView(store: store, isPresented: $showingUnlockView)
+    }
+
+    @ViewBuilder
+    private var statusText: some View {
+        if store.isBusy {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Working...")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        } else if !store.statusMessage.isEmpty {
+            Text(store.statusMessage)
+                .font(.footnote)
+                .foregroundStyle(store.statusMessage.contains("failed") ? .red : .secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
         }
+    }
+
+    private func actionRow(icon: String, title: String, detail: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(.blue)
+                    .frame(width: 28, height: 28)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 0)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+            .padding(14)
+        }
+        .buttonStyle(.plain)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .cornerRadius(8)
     }
 }
 

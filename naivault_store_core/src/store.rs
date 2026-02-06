@@ -1,4 +1,4 @@
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -362,6 +362,78 @@ impl VaultStore {
         })
     }
 
+    pub fn load_thumbnails_by_category_id(
+        &self,
+        category_id: &str,
+        limit: usize,
+        offset: usize,
+    ) -> Result<ThumbnailPage, StoreError> {
+        let limit = limit.clamp(1, 200);
+        let total_i64: i64 = self.conn.query_row(
+            "SELECT COUNT(DISTINCT i.id)
+             FROM images i
+             INNER JOIN category_images ci ON ci.image_id = i.id
+             WHERE ci.category_id = ?1",
+            params![category_id],
+            |row| row.get(0),
+        )?;
+        let total = total_i64.max(0) as usize;
+
+        let mut stmt = self.conn.prepare(
+            "SELECT i.id, i.base_caption, i.charas_caption, i.thumbnail, i.created_at
+             FROM images i
+             INNER JOIN category_images ci ON ci.image_id = i.id
+             WHERE ci.category_id = ?1
+             ORDER BY i.created_at DESC, i.rowid DESC
+             LIMIT ?2 OFFSET ?3",
+        )?;
+        let rows = stmt.query_map(params![category_id, limit as i64, offset as i64], |row| {
+            let id: String = row.get(0)?;
+            let base_encrypted: Vec<u8> = row.get(1)?;
+            let charas_encrypted: Vec<u8> = row.get(2)?;
+            let thumbnail_encrypted: Vec<u8> = row.get(3)?;
+            let created_at: i64 = row.get(4)?;
+            Ok((
+                id,
+                base_encrypted,
+                charas_encrypted,
+                thumbnail_encrypted,
+                created_at,
+            ))
+        })?;
+
+        let mut items = Vec::new();
+        for row in rows {
+            let (id, base_encrypted, charas_encrypted, thumbnail_encrypted, created_at) = row?;
+            let base_caption = self.decrypt_string(&base_encrypted)?;
+            let charas_caption = self.decrypt_string(&charas_encrypted)?;
+            let thumbnail_base64 = encode_base64(&self.decrypt_bytes(&thumbnail_encrypted)?);
+            let captions = self.load_image_captions(&id)?;
+            let categories = self.load_image_categories(&id)?;
+            items.push(ThumbnailRecord {
+                id,
+                base_caption,
+                charas_caption,
+                thumbnail_base64,
+                created_at,
+                captions,
+                categories,
+            });
+        }
+
+        let next_offset = if offset + items.len() < total {
+            Some(offset + items.len())
+        } else {
+            None
+        };
+
+        Ok(ThumbnailPage {
+            items,
+            total,
+            next_offset,
+        })
+    }
+
     pub fn load_categories(&self) -> Result<Vec<CategoryRecord>, StoreError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, title, created_at FROM categories ORDER BY created_at DESC, rowid DESC",
@@ -386,9 +458,12 @@ impl VaultStore {
     }
 
     pub fn load_captions(&self) -> Result<Vec<CaptionRecord>, StoreError> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id, text, type, created_at FROM captions ORDER BY type ASC, created_at DESC, rowid DESC")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT c.id, c.text, c.type, c.created_at
+             FROM captions c
+             INNER JOIN image_captions ic ON ic.caption_id = c.id
+             ORDER BY c.type ASC, c.created_at DESC, c.rowid DESC",
+        )?;
         let rows = stmt.query_map([], |row| {
             let id: String = row.get(0)?;
             let encrypted_text: Vec<u8> = row.get(1)?;
@@ -425,7 +500,6 @@ impl VaultStore {
             created_at,
         })
     }
-
     pub fn decrypt_caption_text(&self, caption_id: &str) -> Result<String, StoreError> {
         let encrypted: Vec<u8> = self.conn.query_row(
             "SELECT text FROM captions WHERE id = ?1",
@@ -493,27 +567,24 @@ impl VaultStore {
 
     fn find_or_create_caption(&self, text: &str, caption_type: &str) -> Result<String, StoreError> {
         let lookup = self.caption_lookup_hash(text);
-        let existing: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT id FROM captions WHERE lookup_hash = ?1",
-                params![lookup],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(id) = existing {
-            return Ok(id);
-        }
-
         let id = Uuid::new_v4().to_string();
         let encrypted = self.encrypt_string(text)?;
         let created_at = unix_timestamp_now();
         self.conn.execute(
             "INSERT INTO captions (id, text, type, parent_id, lookup_hash, created_at)
-             VALUES (?1, ?2, ?3, NULL, ?4, ?5)",
+             VALUES (?1, ?2, ?3, NULL, ?4, ?5)
+             ON CONFLICT(lookup_hash) DO UPDATE SET
+                text = excluded.text,
+                type = excluded.type",
             params![id, encrypted, caption_type, lookup, created_at],
         )?;
-        Ok(id)
+        
+        let resolved_id: String = self.conn.query_row(
+            "SELECT id FROM captions WHERE lookup_hash = ?1",
+            params![lookup],
+            |row| row.get(0),
+        )?;
+        Ok(resolved_id)
     }
 
     fn caption_lookup_hash(&self, normalized: &str) -> Vec<u8> {
@@ -707,5 +778,107 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM category_images", [], |row| row.get(0))
             .expect("count links");
         assert_eq!(link_count, 0);
+    }
+
+    #[test]
+    fn loads_thumbnails_filtered_by_category_id() {
+        let conn = Connection::open_in_memory().expect("in-memory db");
+        let store = VaultStore::create(conn, LockMode::Open, None).expect("open vault create");
+
+        let image_a = store
+            .insert_image(ImageInput {
+                id: Some("img-a"),
+                metadata_comment_json: &sample_metadata(),
+                image_type: "png",
+                image_bytes: b"image-a",
+                thumbnail_bytes: b"thumb-a",
+            })
+            .expect("insert image a");
+        let image_b = store
+            .insert_image(ImageInput {
+                id: Some("img-b"),
+                metadata_comment_json: &sample_metadata(),
+                image_type: "png",
+                image_bytes: b"image-b",
+                thumbnail_bytes: b"thumb-b",
+            })
+            .expect("insert image b");
+
+        let cat_a = store.add_category("cat-a").expect("add category a");
+        let cat_b = store.add_category("cat-b").expect("add category b");
+        store
+            .assign_image_to_category(&image_a, &cat_a)
+            .expect("assign image a");
+        store
+            .assign_image_to_category(&image_b, &cat_b)
+            .expect("assign image b");
+
+        let page = store
+            .load_thumbnails_by_category_id(&cat_a, 20, 0)
+            .expect("load thumbnails by category");
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].id, image_a);
+    }
+
+    #[test]
+    fn load_captions_excludes_orphan_rows() {
+        let conn = Connection::open_in_memory().expect("in-memory db");
+        let store = VaultStore::create(conn, LockMode::Open, None).expect("open vault create");
+
+        store
+            .insert_image(ImageInput {
+                id: Some("img-1"),
+                metadata_comment_json: &sample_metadata(),
+                image_type: "png",
+                image_bytes: b"image",
+                thumbnail_bytes: b"thumb",
+            })
+            .expect("insert image");
+
+        store
+            .conn
+            .execute("DELETE FROM image_captions", [])
+            .expect("delete all caption links");
+
+        let captions = store.load_captions().expect("load captions");
+        assert!(captions.is_empty());
+    }
+
+    #[test]
+    fn caption_upsert_reuses_existing_tags() {
+        let conn = Connection::open_in_memory().expect("in-memory db");
+        let store = VaultStore::create(conn, LockMode::Open, None).expect("open vault create");
+
+        store
+            .insert_image(ImageInput {
+                id: Some("img-1"),
+                metadata_comment_json: &sample_metadata(),
+                image_type: "png",
+                image_bytes: b"image",
+                thumbnail_bytes: b"thumb",
+            })
+            .expect("insert image 1");
+        store
+            .insert_image(ImageInput {
+                id: Some("img-2"),
+                metadata_comment_json: &sample_metadata(),
+                image_type: "png",
+                image_bytes: b"image2",
+                thumbnail_bytes: b"thumb2",
+            })
+            .expect("insert image 2");
+
+        let captions_count: i64 = store
+            .conn
+            .query_row("SELECT COUNT(*) FROM captions", [], |row| row.get(0))
+            .expect("count captions");
+        let links_count: i64 = store
+            .conn
+            .query_row("SELECT COUNT(*) FROM image_captions", [], |row| row.get(0))
+            .expect("count links");
+
+        assert_eq!(captions_count, 6);
+        assert_eq!(links_count, 14);
     }
 }

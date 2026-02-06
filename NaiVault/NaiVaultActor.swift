@@ -29,7 +29,7 @@ public struct NaiVaultImageInput: Sendable {
     /// Thumbnail image bytes.
     public var thumbnailData: Data
 
-    public init(
+    public nonisolated init(
         imageID: String? = nil,
         metadataJSON: String,
         imageType: String = "png",
@@ -78,7 +78,7 @@ public struct NaiVaultCategory: Codable, Sendable {
         case createdAt = "created_at"
     }
 
-    public init(id: String, title: String, createdAt: Int64 = Int64(Date().timeIntervalSince1970)) {
+    public nonisolated init(id: String, title: String, createdAt: Int64 = Int64(Date().timeIntervalSince1970)) {
         self.id = id
         self.title = title
         self.createdAt = createdAt
@@ -204,9 +204,13 @@ public enum NaiVaultActorError: Error, Sendable {
 
 /// Swift concurrency-safe facade over the Rust NaiVault store.
 public actor NaiVaultActor {
+    private struct StoreHandle: @unchecked Sendable {
+        let pointer: OpaquePointer
+    }
+
     private static let jsonDecoder = JSONDecoder()
 
-    private var handle: OpaquePointer?
+    private var handle: StoreHandle?
 
     /// Creates a new vault at the SQLite path.
     /// - Parameters:
@@ -226,7 +230,7 @@ public actor NaiVaultActor {
                 }
             }
         }
-        self.handle = createdHandle
+        self.handle = createdHandle.map(StoreHandle.init(pointer:))
     }
 
     /// Unlocks an existing vault at the SQLite path.
@@ -242,19 +246,19 @@ public actor NaiVaultActor {
                 }
             }
         }
-        self.handle = unlockedHandle
+        self.handle = unlockedHandle.map(StoreHandle.init(pointer:))
     }
 
     deinit {
         if let handle {
-            naivault_store_close(handle)
+            naivault_store_close(handle.pointer)
         }
     }
 
     /// Closes the underlying Rust vault handle.
     public func close() {
         guard let handle else { return }
-        naivault_store_close(handle)
+        naivault_store_close(handle.pointer)
         self.handle = nil
     }
 
@@ -367,6 +371,43 @@ public actor NaiVaultActor {
         return try Self.decodeJSON(json, as: NaiVaultThumbnailPage.self)
     }
 
+    /// Loads paginated thumbnails filtered by category ID.
+    /// - Parameters:
+    ///   - categoryID: Category ID to filter by.
+    ///   - limit: Maximum page size (must be greater than zero).
+    ///   - offset: Record offset (must be non-negative).
+    /// - Returns: A page with `items`, `total`, and `nextOffset`.
+    public func loadThumbnailsByCategoryID(
+        _ categoryID: String,
+        limit: Int = 60,
+        offset: Int = 0
+    ) throws -> NaiVaultThumbnailPage {
+        let trimmedCategoryID = categoryID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedCategoryID.isEmpty else {
+            throw NaiVaultActorError.invalidArgument("categoryID must not be empty")
+        }
+        guard limit > 0 else {
+            throw NaiVaultActorError.invalidArgument("limit must be > 0")
+        }
+        guard offset >= 0 else {
+            throw NaiVaultActorError.invalidArgument("offset must be >= 0")
+        }
+
+        let handle = try requireHandle()
+        return try trimmedCategoryID.withCString { categoryIDPtr in
+            let json = try Self.callStoreString { errorOut in
+                naivault_store_load_thumbnails_by_category_id(
+                    handle,
+                    categoryIDPtr,
+                    limit,
+                    offset,
+                    errorOut
+                )
+            }
+            return try Self.decodeJSON(json, as: NaiVaultThumbnailPage.self)
+        }
+    }
+
     /// Loads all categories for UI display.
     public func loadCategories() throws -> [NaiVaultCategory] {
         let handle = try requireHandle()
@@ -400,7 +441,7 @@ public actor NaiVaultActor {
 
     private func requireHandle() throws -> OpaquePointer {
         guard let handle else { throw NaiVaultActorError.closed }
-        return handle
+        return handle.pointer
     }
 
     nonisolated private static func decodeJSON<T: Decodable>(_ raw: String, as type: T.Type) throws -> T {

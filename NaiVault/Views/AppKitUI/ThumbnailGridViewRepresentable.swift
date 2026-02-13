@@ -11,15 +11,18 @@ import SwiftUI
 struct ThumbnailGridViewRepresentable: NSViewRepresentable {
     let thumbnails: [NaiVaultThumbnail]
     let onThumbnailSelected: (NaiVaultThumbnail) -> Void
+    let onCopyRequested: (String) -> Void
     
     func makeNSView(context: Context) -> ThumbnailGridView {
         let gridView = ThumbnailGridView(frame: .zero)
         gridView.onThumbnailSelected = onThumbnailSelected
+        gridView.onCopyRequested = onCopyRequested
         return gridView
     }
     
     func updateNSView(_ nsView: ThumbnailGridView, context: Context) {
         nsView.updateThumbnails(thumbnails)
         nsView.onThumbnailSelected = onThumbnailSelected
+        nsView.onCopyRequested = onCopyRequested
     }
 }

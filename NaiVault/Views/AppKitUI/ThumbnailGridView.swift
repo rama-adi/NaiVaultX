@@ -17,8 +17,10 @@ class ThumbnailGridView: NSView {
     private let collectionView: NSCollectionView
     private var thumbnails: [NaiVaultThumbnail] = []
     private var selectedThumbnailID: String?
+    private var keyEventMonitor: Any?
     
     var onThumbnailSelected: ((NaiVaultThumbnail) -> Void)?
+    var onCopyRequested: ((String) -> Void)?
     
     // MARK: - Initialization
     
@@ -63,6 +65,7 @@ class ThumbnailGridView: NSView {
         collectionView.delegate = self
         
         setupConstraints()
+        setupKeyboardHandling()
     }
     
     required init?(coder: NSCoder) {
@@ -77,6 +80,29 @@ class ThumbnailGridView: NSView {
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
+    }
+    
+    private func setupKeyboardHandling() {
+        keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            guard event.modifierFlags.contains(.command), event.keyCode == 8 else {
+                return event
+            }
+            guard let responder = self.window?.firstResponder else {
+                return event
+            }
+            
+            let isResponderInGrid: Bool
+            if let responderView = responder as? NSView {
+                isResponderInGrid = responderView.isDescendant(of: self)
+            } else {
+                isResponderInGrid = responder === self
+            }
+            
+            guard isResponderInGrid else { return event }
+            self.copySelectedThumbnail()
+            return nil
+        }
     }
     
     // MARK: - Public Methods
@@ -155,6 +181,19 @@ class ThumbnailGridView: NSView {
 
         collectionView.selectItems(at: [IndexPath(item: index, section: 0)], scrollPosition: [])
     }
+    
+    private func selectThumbnail(at index: Int) {
+        guard thumbnails.indices.contains(index) else { return }
+        let thumbnail = thumbnails[index]
+        selectedThumbnailID = thumbnail.id
+        collectionView.selectItems(at: [IndexPath(item: index, section: 0)], scrollPosition: [])
+        onThumbnailSelected?(thumbnail)
+    }
+    
+    private func copySelectedThumbnail() {
+        guard let selectedThumbnailID else { return }
+        onCopyRequested?(selectedThumbnailID)
+    }
 }
 
 // MARK: - NSCollectionViewDataSource
@@ -175,6 +214,12 @@ extension ThumbnailGridView: NSCollectionViewDataSource {
         
         let thumbnail = thumbnails[indexPath.item]
         item.configure(with: thumbnail)
+        item.onRequestSelection = { [weak self] in
+            self?.selectThumbnail(at: indexPath.item)
+        }
+        item.onCopyRequested = { [weak self] in
+            self?.onCopyRequested?(thumbnail.id)
+        }
         
         return item
     }
@@ -188,9 +233,7 @@ extension ThumbnailGridView: NSCollectionViewDelegate {
         didSelectItemsAt indexPaths: Set<IndexPath>
     ) {
         guard let indexPath = indexPaths.first else { return }
-        let thumbnail = thumbnails[indexPath.item]
-        selectedThumbnailID = thumbnail.id
-        onThumbnailSelected?(thumbnail)
+        selectThumbnail(at: indexPath.item)
     }
 }
 
@@ -202,9 +245,24 @@ class ThumbnailGridItem: NSCollectionViewItem {
     private let thumbnailImageView = NSImageView()
     private let overlayView = NSView()
     private let captionLabel = NSTextField()
+    var onRequestSelection: (() -> Void)?
+    var onCopyRequested: (() -> Void)?
+    
+    private lazy var contextMenu: NSMenu = {
+        let menu = NSMenu(title: "Thumbnail Menu")
+        let copyItem = NSMenuItem(title: "Copy", action: #selector(copyFromContextMenu), keyEquivalent: "")
+        copyItem.target = self
+        menu.addItem(copyItem)
+        return menu
+    }()
     
     override func loadView() {
-        view = NSView()
+        let itemView = ThumbnailGridItemView()
+        itemView.onRequestSelection = { [weak self] in
+            self?.onRequestSelection?()
+        }
+        itemView.contextMenu = contextMenu
+        view = itemView
         view.wantsLayer = true
         view.layer?.cornerRadius = 8
         view.layer?.masksToBounds = true
@@ -245,6 +303,8 @@ class ThumbnailGridItem: NSCollectionViewItem {
             captionLabel.trailingAnchor.constraint(equalTo: overlayView.trailingAnchor, constant: -8),
             captionLabel.centerYAnchor.constraint(equalTo: overlayView.centerYAnchor)
         ])
+        
+        view.menu = contextMenu
     }
     
     func configure(with thumbnail: NaiVaultThumbnail) {
@@ -265,5 +325,19 @@ class ThumbnailGridItem: NSCollectionViewItem {
             view.layer?.borderWidth = isSelected ? 3 : 0
             view.layer?.borderColor = isSelected ? NSColor.controlAccentColor.cgColor : nil
         }
+    }
+    
+    @objc private func copyFromContextMenu() {
+        onCopyRequested?()
+    }
+}
+
+private final class ThumbnailGridItemView: NSView {
+    var onRequestSelection: (() -> Void)?
+    var contextMenu: NSMenu?
+    
+    override func menu(for event: NSEvent) -> NSMenu? {
+        onRequestSelection?()
+        return contextMenu
     }
 }

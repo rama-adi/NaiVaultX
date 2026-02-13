@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AppKit
 
 struct TagsView: View {
     enum ViewMode: String, CaseIterable {
@@ -365,6 +366,8 @@ private struct TagDetailView: View {
     @State private var debouncedLoadTask: Task<Void, Never>?
     @State private var pendingFullImageID: String?
     @State private var isFullImageLoadInFlight = false
+    @State private var isCopyOverlayVisible = false
+    @State private var copyOverlayTask: Task<Void, Never>?
     private let runtimeCache = FullImageRuntimeCache.shared
     
     var body: some View {
@@ -411,9 +414,19 @@ private struct TagDetailView: View {
             guard isPresented, selectedMetadata == nil, let imageID = selectedThumbnail?.id else { return }
             enqueueFullSizeImageLoad(imageID: imageID, force: true, immediate: true)
         }
+        .overlay(alignment: .center) {
+            if isCopyOverlayVisible {
+                Text("Copied full-size image")
+                    .font(.headline)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.ultraThinMaterial, in: Capsule())
+            }
+        }
         .onDisappear {
             fullImageLoadTask?.cancel()
             debouncedLoadTask?.cancel()
+            copyOverlayTask?.cancel()
             pendingFullImageID = nil
             isFullImageLoadInFlight = false
         }
@@ -456,6 +469,9 @@ private struct TagDetailView: View {
                     DispatchQueue.main.async {
                         selectedThumbnail = thumbnail
                     }
+                },
+                onCopyRequested: { imageID in
+                    copySelectedFullSizeImage(imageID: imageID)
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -471,6 +487,9 @@ private struct TagDetailView: View {
                 },
                 onLoadFullImage: { imageID in
                     enqueueFullSizeImageLoad(imageID: imageID)
+                },
+                onCopyRequested: { imageID in
+                    copySelectedFullSizeImage(imageID: imageID)
                 },
                 fullSizeImage: fullSizeImage,
                 fullSizeImageID: fullSizeImageID,
@@ -598,6 +617,46 @@ private struct TagDetailView: View {
                 }
                 print("ERROR: Failed to assign category from tag detail: \(error.localizedDescription)")
             }
+        }
+    }
+    
+    private func copySelectedFullSizeImage(imageID: String? = nil) {
+        guard let targetImageID = imageID ?? selectedThumbnail?.id else { return }
+        
+        Task {
+            do {
+                let imageToCopy: NSImage
+                if let cachedImage = runtimeCache.image(for: targetImageID) {
+                    imageToCopy = cachedImage
+                } else if fullSizeImageID == targetImageID, let fullSizeImage {
+                    imageToCopy = fullSizeImage
+                } else {
+                    let fullImage = try await store.loadFullImage(id: targetImageID)
+                    guard let nsImage = NSImage(data: fullImage.imageData) else { return }
+                    runtimeCache.setImage(nsImage, for: targetImageID, byteCount: fullImage.imageData.count)
+                    imageToCopy = nsImage
+                }
+                
+                await MainActor.run {
+                    let pasteboard = NSPasteboard.general
+                    pasteboard.clearContents()
+                    pasteboard.writeObjects([imageToCopy])
+                    showCopyOverlay()
+                }
+            } catch {
+                print("ERROR: Failed to copy full-size image for tag detail: \(error.localizedDescription)")
+            }
+        }
+    }
+    
+    @MainActor
+    private func showCopyOverlay() {
+        copyOverlayTask?.cancel()
+        isCopyOverlayVisible = true
+        copyOverlayTask = Task {
+            try? await Task.sleep(nanoseconds: 1_400_000_000)
+            guard !Task.isCancelled else { return }
+            isCopyOverlayVisible = false
         }
     }
 }

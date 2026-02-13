@@ -12,6 +12,7 @@ struct GalleryViewRepresentable: NSViewRepresentable {
     let thumbnails: [NaiVaultThumbnail]
     let onThumbnailSelected: (String) -> Void
     let onLoadFullImage: (String) -> Void
+    let onCopyRequested: (String) -> Void
     let fullSizeImage: NSImage?
     let fullSizeImageID: String?
     let isLoadingFullImage: Bool
@@ -20,6 +21,7 @@ struct GalleryViewRepresentable: NSViewRepresentable {
         let galleryView = GalleryView(frame: .zero)
         galleryView.onThumbnailSelected = onThumbnailSelected
         galleryView.onLoadFullImage = onLoadFullImage
+        galleryView.onCopyRequested = onCopyRequested
         return galleryView
     }
     
@@ -27,6 +29,7 @@ struct GalleryViewRepresentable: NSViewRepresentable {
         nsView.updateThumbnails(thumbnails)
         nsView.onThumbnailSelected = onThumbnailSelected
         nsView.onLoadFullImage = onLoadFullImage
+        nsView.onCopyRequested = onCopyRequested
         
         if isLoadingFullImage {
             nsView.showLoading()

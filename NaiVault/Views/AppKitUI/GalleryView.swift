@@ -23,10 +23,20 @@ class GalleryView: NSView {
     private var thumbnailButtons: [ThumbnailButton] = []
     private var currentIndex: Int = 0
     private var loadedImageID: String?
+    private var keyEventMonitor: Any?
     
     var onThumbnailIndexChanged: ((Int) -> Void)?
     var onThumbnailSelected: ((String) -> Void)?
     var onLoadFullImage: ((String) -> Void)?
+    var onCopyRequested: ((String) -> Void)?
+    
+    private lazy var mainImageContextMenu: NSMenu = {
+        let menu = NSMenu(title: "Image Menu")
+        let copyItem = NSMenuItem(title: "Copy", action: #selector(copyFromMainImageContextMenu), keyEquivalent: "")
+        copyItem.target = self
+        menu.addItem(copyItem)
+        return menu
+    }()
     
     // MARK: - Initialization
     
@@ -80,6 +90,7 @@ class GalleryView: NSView {
         addSubview(thumbnailScrollView)
         
         setupConstraints()
+        setupContextMenus()
         setupKeyboardHandling()
     }
     
@@ -107,10 +118,15 @@ class GalleryView: NSView {
         ])
     }
     
+    private func setupContextMenus() {
+        mainImageView.menu = mainImageContextMenu
+        mainScrollView.contentView.menu = mainImageContextMenu
+    }
+    
     private func setupKeyboardHandling() {
         // Add local monitor for key events
-        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self = self, self.window?.firstResponder == self else {
+        keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self = self, self.isKeyboardFocusInGallery else {
                 return event
             }
             
@@ -121,10 +137,20 @@ class GalleryView: NSView {
             case 124: // Right arrow
                 self.navigateToNext()
                 return nil
+            case 8 where event.modifierFlags.contains(.command): // Cmd+C
+                self.copyCurrentSelection()
+                return nil
             default:
                 return event
             }
         }
+    }
+    
+    private var isKeyboardFocusInGallery: Bool {
+        guard let responder = window?.firstResponder else { return false }
+        if responder === self { return true }
+        guard let responderView = responder as? NSView else { return false }
+        return responderView.isDescendant(of: self)
     }
     
     override var acceptsFirstResponder: Bool {
@@ -193,6 +219,11 @@ class GalleryView: NSView {
             let button = ThumbnailButton(thumbnail: thumbnail, index: index)
             button.target = self
             button.action = #selector(thumbnailClicked(_:))
+            button.onCopyRequested = { [weak self] in
+                guard let self else { return }
+                self.selectThumbnail(at: index)
+                self.copyCurrentSelection()
+            }
             button.translatesAutoresizingMaskIntoConstraints = false
             
             NSLayoutConstraint.activate([
@@ -250,6 +281,15 @@ class GalleryView: NSView {
             selectThumbnail(at: prevIndex)
         }
     }
+    
+    private func copyCurrentSelection() {
+        guard thumbnails.indices.contains(currentIndex) else { return }
+        onCopyRequested?(thumbnails[currentIndex].id)
+    }
+    
+    @objc private func copyFromMainImageContextMenu() {
+        copyCurrentSelection()
+    }
 }
 
 // MARK: - Thumbnail Button
@@ -257,6 +297,15 @@ class GalleryView: NSView {
 private class ThumbnailButton: NSButton {
     let index: Int
     private let thumbnailImageView: NSImageView
+    var onCopyRequested: (() -> Void)?
+    
+    private lazy var contextMenu: NSMenu = {
+        let menu = NSMenu(title: "Thumbnail Menu")
+        let copyItem = NSMenuItem(title: "Copy", action: #selector(copyFromContextMenu), keyEquivalent: "")
+        copyItem.target = self
+        menu.addItem(copyItem)
+        return menu
+    }()
     
     var isSelected: Bool = false {
         didSet {
@@ -290,6 +339,7 @@ private class ThumbnailButton: NSButton {
         }
         
         addSubview(thumbnailImageView)
+        menu = contextMenu
         
         NSLayoutConstraint.activate([
             thumbnailImageView.topAnchor.constraint(equalTo: topAnchor),
@@ -301,6 +351,17 @@ private class ThumbnailButton: NSButton {
     
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+    
+    override func menu(for event: NSEvent) -> NSMenu? {
+        if let action, let target {
+            NSApp.sendAction(action, to: target, from: self)
+        }
+        return contextMenu
+    }
+    
+    @objc private func copyFromContextMenu() {
+        onCopyRequested?()
     }
 }
 

@@ -470,6 +470,7 @@ private struct TagDetailView: View {
         } else if viewMode == .thumbnail {
             ThumbnailGridViewRepresentable(
                 thumbnails: thumbnails,
+                categories: store.categories,
                 onThumbnailSelected: { thumbnail in
                     DispatchQueue.main.async {
                         selectedThumbnail = thumbnail
@@ -480,12 +481,16 @@ private struct TagDetailView: View {
                 },
                 onDeleteRequested: { imageID in
                     deleteSelectedImage(imageID: imageID)
+                },
+                onAssignCategoryRequested: { imageID, categoryID in
+                    assignImageToCategory(imageID: imageID, categoryID: categoryID)
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
             GalleryViewRepresentable(
                 thumbnails: thumbnails,
+                categories: store.categories,
                 onThumbnailSelected: { imageID in
                     if let matched = thumbnails.first(where: { $0.id == imageID }) {
                         DispatchQueue.main.async {
@@ -501,6 +506,9 @@ private struct TagDetailView: View {
                 },
                 onDeleteRequested: { imageID in
                     deleteSelectedImage(imageID: imageID)
+                },
+                onAssignCategoryRequested: { imageID, categoryID in
+                    assignImageToCategory(imageID: imageID, categoryID: categoryID)
                 },
                 fullSizeImage: fullSizeImage,
                 fullSizeImageID: fullSizeImageID,
@@ -611,6 +619,10 @@ private struct TagDetailView: View {
 
     private func assignSelectedImageToCategory(categoryID: String) {
         guard let imageID = selectedThumbnail?.id else { return }
+        assignImageToCategory(imageID: imageID, categoryID: categoryID)
+    }
+    
+    private func assignImageToCategory(imageID: String, categoryID: String) {
         guard !assigningCategoryIDs.contains(categoryID) else { return }
 
         assigningCategoryIDs.insert(categoryID)

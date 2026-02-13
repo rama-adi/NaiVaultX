@@ -18,10 +18,12 @@ class ThumbnailGridView: NSView {
     private var thumbnails: [NaiVaultThumbnail] = []
     private var selectedThumbnailID: String?
     private var keyEventMonitor: Any?
+    var availableCategories: [NaiVaultCategory] = []
     
     var onThumbnailSelected: ((NaiVaultThumbnail) -> Void)?
     var onCopyRequested: ((String) -> Void)?
     var onDeleteRequested: ((String) -> Void)?
+    var onAssignCategoryRequested: ((String, String) -> Void)?
     
     // MARK: - Initialization
     
@@ -237,6 +239,10 @@ extension ThumbnailGridView: NSCollectionViewDataSource {
         item.onDeleteRequested = { [weak self] in
             self?.onDeleteRequested?(thumbnail.id)
         }
+        item.availableCategories = availableCategories
+        item.onAssignCategoryRequested = { [weak self] categoryID in
+            self?.onAssignCategoryRequested?(thumbnail.id, categoryID)
+        }
         
         return item
     }
@@ -265,13 +271,34 @@ class ThumbnailGridItem: NSCollectionViewItem {
     var onRequestSelection: (() -> Void)?
     var onCopyRequested: (() -> Void)?
     var onDeleteRequested: (() -> Void)?
+    var onAssignCategoryRequested: ((String) -> Void)?
+    var availableCategories: [NaiVaultCategory] = []
     
-    private lazy var contextMenu: NSMenu = {
+    private func buildContextMenu() -> NSMenu {
         let menu = NSMenu(title: "Thumbnail Menu")
         let copyItem = NSMenuItem(title: "Copy", action: #selector(copyFromContextMenu), keyEquivalent: "c")
         copyItem.target = self
         copyItem.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy")
         menu.addItem(copyItem)
+        
+        let addItem = NSMenuItem(title: "Add to Category", action: nil, keyEquivalent: "")
+        addItem.image = NSImage(systemSymbolName: "folder.badge.plus", accessibilityDescription: "Add to Category")
+        let submenu = NSMenu(title: "Add to Category")
+        if availableCategories.isEmpty {
+            let noneItem = NSMenuItem(title: "No Categories", action: nil, keyEquivalent: "")
+            noneItem.isEnabled = false
+            submenu.addItem(noneItem)
+        } else {
+            for category in availableCategories.sorted(by: { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }) {
+                let item = NSMenuItem(title: category.title, action: #selector(assignCategoryFromContextMenu(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = category.id
+                submenu.addItem(item)
+            }
+        }
+        addItem.submenu = submenu
+        menu.addItem(addItem)
+        
         menu.addItem(.separator())
         let deleteItem = NSMenuItem(title: "Delete", action: #selector(deleteFromContextMenu), keyEquivalent: "\u{8}")
         deleteItem.keyEquivalentModifierMask = [.command]
@@ -279,14 +306,16 @@ class ThumbnailGridItem: NSCollectionViewItem {
         deleteItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete")
         menu.addItem(deleteItem)
         return menu
-    }()
+    }
     
     override func loadView() {
         let itemView = ThumbnailGridItemView()
         itemView.onRequestSelection = { [weak self] in
             self?.onRequestSelection?()
         }
-        itemView.contextMenu = contextMenu
+        itemView.contextMenuProvider = { [weak self] in
+            self?.buildContextMenu()
+        }
         view = itemView
         view.wantsLayer = true
         view.layer?.cornerRadius = 8
@@ -329,7 +358,7 @@ class ThumbnailGridItem: NSCollectionViewItem {
             captionLabel.centerYAnchor.constraint(equalTo: overlayView.centerYAnchor)
         ])
         
-        view.menu = contextMenu
+        view.menu = buildContextMenu()
     }
     
     func configure(with thumbnail: NaiVaultThumbnail) {
@@ -359,14 +388,19 @@ class ThumbnailGridItem: NSCollectionViewItem {
     @objc private func deleteFromContextMenu() {
         onDeleteRequested?()
     }
+    
+    @objc private func assignCategoryFromContextMenu(_ sender: NSMenuItem) {
+        guard let categoryID = sender.representedObject as? String else { return }
+        onAssignCategoryRequested?(categoryID)
+    }
 }
 
 private final class ThumbnailGridItemView: NSView {
     var onRequestSelection: (() -> Void)?
-    var contextMenu: NSMenu?
+    var contextMenuProvider: (() -> NSMenu?)?
     
     override func menu(for event: NSEvent) -> NSMenu? {
         onRequestSelection?()
-        return contextMenu
+        return contextMenuProvider?()
     }
 }

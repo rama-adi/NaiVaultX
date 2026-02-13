@@ -24,27 +24,21 @@ class GalleryView: NSView {
     private var currentIndex: Int = 0
     private var loadedImageID: String?
     private var keyEventMonitor: Any?
+    var availableCategories: [NaiVaultCategory] = [] {
+        didSet {
+            rebuildContextMenus()
+            for button in thumbnailButtons {
+                button.availableCategories = availableCategories
+            }
+        }
+    }
     
     var onThumbnailIndexChanged: ((Int) -> Void)?
     var onThumbnailSelected: ((String) -> Void)?
     var onLoadFullImage: ((String) -> Void)?
     var onCopyRequested: ((String) -> Void)?
     var onDeleteRequested: ((String) -> Void)?
-    
-    private lazy var mainImageContextMenu: NSMenu = {
-        let menu = NSMenu(title: "Image Menu")
-        let copyItem = NSMenuItem(title: "Copy", action: #selector(copyFromMainImageContextMenu), keyEquivalent: "c")
-        copyItem.target = self
-        copyItem.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy")
-        menu.addItem(copyItem)
-        menu.addItem(.separator())
-        let deleteItem = NSMenuItem(title: "Delete", action: #selector(deleteFromMainImageContextMenu), keyEquivalent: "\u{8}")
-        deleteItem.keyEquivalentModifierMask = [.command]
-        deleteItem.target = self
-        deleteItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete")
-        menu.addItem(deleteItem)
-        return menu
-    }()
+    var onAssignCategoryRequested: ((String, String) -> Void)?
     
     // MARK: - Initialization
     
@@ -127,8 +121,52 @@ class GalleryView: NSView {
     }
     
     private func setupContextMenus() {
-        mainImageView.menu = mainImageContextMenu
-        mainScrollView.contentView.menu = mainImageContextMenu
+        rebuildContextMenus()
+    }
+    
+    private func rebuildContextMenus() {
+        let menu = buildMainImageContextMenu()
+        mainImageView.menu = menu
+        mainScrollView.contentView.menu = menu
+    }
+    
+    private func buildMainImageContextMenu() -> NSMenu {
+        let menu = NSMenu(title: "Image Menu")
+        let copyItem = NSMenuItem(title: "Copy", action: #selector(copyFromMainImageContextMenu), keyEquivalent: "c")
+        copyItem.target = self
+        copyItem.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy")
+        menu.addItem(copyItem)
+        
+        menu.addItem(makeAddToCategoryItem(action: #selector(assignCategoryFromMainImageMenu(_:))))
+        menu.addItem(.separator())
+        
+        let deleteItem = NSMenuItem(title: "Delete", action: #selector(deleteFromMainImageContextMenu), keyEquivalent: "\u{8}")
+        deleteItem.keyEquivalentModifierMask = [.command]
+        deleteItem.target = self
+        deleteItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete")
+        menu.addItem(deleteItem)
+        return menu
+    }
+    
+    private func makeAddToCategoryItem(action: Selector) -> NSMenuItem {
+        let addItem = NSMenuItem(title: "Add to Category", action: nil, keyEquivalent: "")
+        addItem.image = NSImage(systemSymbolName: "folder.badge.plus", accessibilityDescription: "Add to Category")
+        
+        let submenu = NSMenu(title: "Add to Category")
+        if availableCategories.isEmpty {
+            let noneItem = NSMenuItem(title: "No Categories", action: nil, keyEquivalent: "")
+            noneItem.isEnabled = false
+            submenu.addItem(noneItem)
+        } else {
+            for category in availableCategories.sorted(by: { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }) {
+                let item = NSMenuItem(title: category.title, action: action, keyEquivalent: "")
+                item.target = self
+                item.representedObject = category.id
+                submenu.addItem(item)
+            }
+        }
+        addItem.submenu = submenu
+        return addItem
     }
     
     private func setupKeyboardHandling() {
@@ -240,6 +278,12 @@ class GalleryView: NSView {
                 self.selectThumbnail(at: index)
                 self.deleteCurrentSelection()
             }
+            button.onAssignCategoryRequested = { [weak self] categoryID in
+                guard let self else { return }
+                self.selectThumbnail(at: index)
+                self.assignCurrentSelectionToCategory(categoryID)
+            }
+            button.availableCategories = availableCategories
             button.translatesAutoresizingMaskIntoConstraints = false
             
             NSLayoutConstraint.activate([
@@ -308,12 +352,22 @@ class GalleryView: NSView {
         onDeleteRequested?(thumbnails[currentIndex].id)
     }
     
+    private func assignCurrentSelectionToCategory(_ categoryID: String) {
+        guard thumbnails.indices.contains(currentIndex) else { return }
+        onAssignCategoryRequested?(thumbnails[currentIndex].id, categoryID)
+    }
+    
     @objc private func copyFromMainImageContextMenu() {
         copyCurrentSelection()
     }
     
     @objc private func deleteFromMainImageContextMenu() {
         deleteCurrentSelection()
+    }
+    
+    @objc private func assignCategoryFromMainImageMenu(_ sender: NSMenuItem) {
+        guard let categoryID = sender.representedObject as? String else { return }
+        assignCurrentSelectionToCategory(categoryID)
     }
 }
 
@@ -324,13 +378,34 @@ private class ThumbnailButton: NSButton {
     private let thumbnailImageView: NSImageView
     var onCopyRequested: (() -> Void)?
     var onDeleteRequested: (() -> Void)?
+    var onAssignCategoryRequested: ((String) -> Void)?
+    var availableCategories: [NaiVaultCategory] = []
     
-    private lazy var contextMenu: NSMenu = {
+    private func buildContextMenu() -> NSMenu {
         let menu = NSMenu(title: "Thumbnail Menu")
         let copyItem = NSMenuItem(title: "Copy", action: #selector(copyFromContextMenu), keyEquivalent: "c")
         copyItem.target = self
         copyItem.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy")
         menu.addItem(copyItem)
+        
+        let addItem = NSMenuItem(title: "Add to Category", action: nil, keyEquivalent: "")
+        addItem.image = NSImage(systemSymbolName: "folder.badge.plus", accessibilityDescription: "Add to Category")
+        let submenu = NSMenu(title: "Add to Category")
+        if availableCategories.isEmpty {
+            let noneItem = NSMenuItem(title: "No Categories", action: nil, keyEquivalent: "")
+            noneItem.isEnabled = false
+            submenu.addItem(noneItem)
+        } else {
+            for category in availableCategories.sorted(by: { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }) {
+                let item = NSMenuItem(title: category.title, action: #selector(assignCategoryFromContextMenu(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = category.id
+                submenu.addItem(item)
+            }
+        }
+        addItem.submenu = submenu
+        menu.addItem(addItem)
+        
         menu.addItem(.separator())
         let deleteItem = NSMenuItem(title: "Delete", action: #selector(deleteFromContextMenu), keyEquivalent: "\u{8}")
         deleteItem.keyEquivalentModifierMask = [.command]
@@ -338,7 +413,7 @@ private class ThumbnailButton: NSButton {
         deleteItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete")
         menu.addItem(deleteItem)
         return menu
-    }()
+    }
     
     var isSelected: Bool = false {
         didSet {
@@ -372,7 +447,7 @@ private class ThumbnailButton: NSButton {
         }
         
         addSubview(thumbnailImageView)
-        menu = contextMenu
+        menu = buildContextMenu()
         
         NSLayoutConstraint.activate([
             thumbnailImageView.topAnchor.constraint(equalTo: topAnchor),
@@ -390,6 +465,8 @@ private class ThumbnailButton: NSButton {
         if let action, let target {
             NSApp.sendAction(action, to: target, from: self)
         }
+        let contextMenu = buildContextMenu()
+        menu = contextMenu
         return contextMenu
     }
     
@@ -399,6 +476,11 @@ private class ThumbnailButton: NSButton {
     
     @objc private func deleteFromContextMenu() {
         onDeleteRequested?()
+    }
+    
+    @objc private func assignCategoryFromContextMenu(_ sender: NSMenuItem) {
+        guard let categoryID = sender.representedObject as? String else { return }
+        onAssignCategoryRequested?(categoryID)
     }
 }
 

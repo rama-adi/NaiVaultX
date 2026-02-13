@@ -107,6 +107,10 @@ struct TagsView: View {
                 thumbnails: selectedTagThumbnails,
                 isLoadingThumbnails: isLoadingThumbnails,
                 viewMode: viewMode,
+                onImageDeleted: {
+                    store.loadCaptions()
+                    loadAllThumbnails()
+                },
                 isInspectorPresented: $isInspectorPresented,
                 prefersFastMetadataPath: $prefersFastMetadataPath
             )
@@ -353,6 +357,7 @@ private struct TagDetailView: View {
     let thumbnails: [NaiVaultThumbnail]
     let isLoadingThumbnails: Bool
     let viewMode: TagsView.ViewMode
+    let onImageDeleted: () -> Void
     @Binding var isInspectorPresented: Bool
     @Binding var prefersFastMetadataPath: Bool
     
@@ -472,6 +477,9 @@ private struct TagDetailView: View {
                 },
                 onCopyRequested: { imageID in
                     copySelectedFullSizeImage(imageID: imageID)
+                },
+                onDeleteRequested: { imageID in
+                    deleteSelectedImage(imageID: imageID)
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -490,6 +498,9 @@ private struct TagDetailView: View {
                 },
                 onCopyRequested: { imageID in
                     copySelectedFullSizeImage(imageID: imageID)
+                },
+                onDeleteRequested: { imageID in
+                    deleteSelectedImage(imageID: imageID)
                 },
                 fullSizeImage: fullSizeImage,
                 fullSizeImageID: fullSizeImageID,
@@ -645,6 +656,34 @@ private struct TagDetailView: View {
                 }
             } catch {
                 print("ERROR: Failed to copy full-size image for tag detail: \(error.localizedDescription)")
+            }
+        }
+    }
+    
+    private func deleteSelectedImage(imageID: String? = nil) {
+        guard let targetImageID = imageID ?? selectedThumbnail?.id else { return }
+        
+        Task {
+            do {
+                let deleted = try await store.deleteImage(id: targetImageID)
+                guard deleted else { return }
+                
+                await MainActor.run {
+                    runtimeCache.removeAll(for: targetImageID)
+                    if selectedThumbnail?.id == targetImageID {
+                        selectedThumbnail = nil
+                        selectedMetadata = nil
+                    }
+                    if fullSizeImageID == targetImageID {
+                        fullSizeImage = nil
+                        fullSizeImageID = nil
+                        isLoadingFullImage = false
+                    }
+                    pendingFullImageID = nil
+                    onImageDeleted()
+                }
+            } catch {
+                print("ERROR: Failed to delete image for tag detail: \(error.localizedDescription)")
             }
         }
     }

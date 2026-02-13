@@ -272,6 +272,30 @@ impl VaultStore {
         )?;
         Ok(category_id)
     }
+    
+    pub fn delete_image(&self, image_id: &str) -> Result<bool, StoreError> {
+        self.conn.execute(
+            "DELETE FROM category_images WHERE image_id = ?1",
+            params![image_id],
+        )?;
+        self.conn.execute(
+            "DELETE FROM image_captions WHERE image_id = ?1",
+            params![image_id],
+        )?;
+        let deleted_images = self
+            .conn
+            .execute("DELETE FROM images WHERE id = ?1", params![image_id])?;
+        if deleted_images == 0 {
+            return Ok(false);
+        }
+        
+        self.conn.execute(
+            "DELETE FROM captions
+             WHERE id NOT IN (SELECT DISTINCT caption_id FROM image_captions)",
+            [],
+        )?;
+        Ok(true)
+    }
 
     pub fn assign_image_to_category(
         &self,

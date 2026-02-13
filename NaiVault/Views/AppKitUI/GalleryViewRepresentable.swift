@@ -13,6 +13,7 @@ struct GalleryViewRepresentable: NSViewRepresentable {
     let onThumbnailSelected: (String) -> Void
     let onLoadFullImage: (String) -> Void
     let onCopyRequested: (String) -> Void
+    let onDeleteRequested: (String) -> Void
     let fullSizeImage: NSImage?
     let fullSizeImageID: String?
     let isLoadingFullImage: Bool
@@ -22,6 +23,7 @@ struct GalleryViewRepresentable: NSViewRepresentable {
         galleryView.onThumbnailSelected = onThumbnailSelected
         galleryView.onLoadFullImage = onLoadFullImage
         galleryView.onCopyRequested = onCopyRequested
+        galleryView.onDeleteRequested = onDeleteRequested
         return galleryView
     }
     
@@ -30,6 +32,7 @@ struct GalleryViewRepresentable: NSViewRepresentable {
         nsView.onThumbnailSelected = onThumbnailSelected
         nsView.onLoadFullImage = onLoadFullImage
         nsView.onCopyRequested = onCopyRequested
+        nsView.onDeleteRequested = onDeleteRequested
         
         if isLoadingFullImage {
             nsView.showLoading()

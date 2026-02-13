@@ -29,12 +29,20 @@ class GalleryView: NSView {
     var onThumbnailSelected: ((String) -> Void)?
     var onLoadFullImage: ((String) -> Void)?
     var onCopyRequested: ((String) -> Void)?
+    var onDeleteRequested: ((String) -> Void)?
     
     private lazy var mainImageContextMenu: NSMenu = {
         let menu = NSMenu(title: "Image Menu")
-        let copyItem = NSMenuItem(title: "Copy", action: #selector(copyFromMainImageContextMenu), keyEquivalent: "")
+        let copyItem = NSMenuItem(title: "Copy", action: #selector(copyFromMainImageContextMenu), keyEquivalent: "c")
         copyItem.target = self
+        copyItem.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy")
         menu.addItem(copyItem)
+        menu.addItem(.separator())
+        let deleteItem = NSMenuItem(title: "Delete", action: #selector(deleteFromMainImageContextMenu), keyEquivalent: "\u{8}")
+        deleteItem.keyEquivalentModifierMask = [.command]
+        deleteItem.target = self
+        deleteItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete")
+        menu.addItem(deleteItem)
         return menu
     }()
     
@@ -140,6 +148,9 @@ class GalleryView: NSView {
             case 8 where event.modifierFlags.contains(.command): // Cmd+C
                 self.copyCurrentSelection()
                 return nil
+            case 51 where event.modifierFlags.contains(.command): // Cmd+Delete
+                self.deleteCurrentSelection()
+                return nil
             default:
                 return event
             }
@@ -224,6 +235,11 @@ class GalleryView: NSView {
                 self.selectThumbnail(at: index)
                 self.copyCurrentSelection()
             }
+            button.onDeleteRequested = { [weak self] in
+                guard let self else { return }
+                self.selectThumbnail(at: index)
+                self.deleteCurrentSelection()
+            }
             button.translatesAutoresizingMaskIntoConstraints = false
             
             NSLayoutConstraint.activate([
@@ -287,8 +303,17 @@ class GalleryView: NSView {
         onCopyRequested?(thumbnails[currentIndex].id)
     }
     
+    private func deleteCurrentSelection() {
+        guard thumbnails.indices.contains(currentIndex) else { return }
+        onDeleteRequested?(thumbnails[currentIndex].id)
+    }
+    
     @objc private func copyFromMainImageContextMenu() {
         copyCurrentSelection()
+    }
+    
+    @objc private func deleteFromMainImageContextMenu() {
+        deleteCurrentSelection()
     }
 }
 
@@ -298,12 +323,20 @@ private class ThumbnailButton: NSButton {
     let index: Int
     private let thumbnailImageView: NSImageView
     var onCopyRequested: (() -> Void)?
+    var onDeleteRequested: (() -> Void)?
     
     private lazy var contextMenu: NSMenu = {
         let menu = NSMenu(title: "Thumbnail Menu")
-        let copyItem = NSMenuItem(title: "Copy", action: #selector(copyFromContextMenu), keyEquivalent: "")
+        let copyItem = NSMenuItem(title: "Copy", action: #selector(copyFromContextMenu), keyEquivalent: "c")
         copyItem.target = self
+        copyItem.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy")
         menu.addItem(copyItem)
+        menu.addItem(.separator())
+        let deleteItem = NSMenuItem(title: "Delete", action: #selector(deleteFromContextMenu), keyEquivalent: "\u{8}")
+        deleteItem.keyEquivalentModifierMask = [.command]
+        deleteItem.target = self
+        deleteItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete")
+        menu.addItem(deleteItem)
         return menu
     }()
     
@@ -362,6 +395,10 @@ private class ThumbnailButton: NSButton {
     
     @objc private func copyFromContextMenu() {
         onCopyRequested?()
+    }
+    
+    @objc private func deleteFromContextMenu() {
+        onDeleteRequested?()
     }
 }
 

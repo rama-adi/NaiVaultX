@@ -25,6 +25,10 @@ final class FullImageRuntimeCache {
     func setImage(_ image: NSImage, for imageID: String, byteCount: Int) {
         imageCache.setObject(image, forKey: imageID as NSString, cost: max(1, byteCount))
     }
+    
+    func removeImage(for imageID: String) {
+        imageCache.removeObject(forKey: imageID as NSString)
+    }
 
     func metadata(for imageID: String) -> MetadataLookup {
         guard let box = metadataCache.object(forKey: imageID as NSString) else {
@@ -35,6 +39,15 @@ final class FullImageRuntimeCache {
 
     func setMetadata(_ metadata: NovelAICommentMetadata?, for imageID: String) {
         metadataCache.setObject(MetadataBox(metadata: metadata), forKey: imageID as NSString)
+    }
+    
+    func removeMetadata(for imageID: String) {
+        metadataCache.removeObject(forKey: imageID as NSString)
+    }
+    
+    func removeAll(for imageID: String) {
+        removeImage(for: imageID)
+        removeMetadata(for: imageID)
     }
 }
 

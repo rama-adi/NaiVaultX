@@ -293,6 +293,23 @@ public actor NaiVaultActor {
             }
         }
     }
+    
+    /// Deletes an image by ID.
+    /// - Parameter id: Image ID to delete.
+    /// - Returns: `true` if an image row was deleted, `false` otherwise.
+    public func deleteImage(id: String) throws -> Bool {
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw NaiVaultActorError.invalidArgument("image id must not be empty")
+        }
+        
+        let handle = try requireHandle()
+        return try trimmed.withCString { imageIDPtr in
+            try Self.callStoreBoolValue { errorOut in
+                naivault_store_delete_image(handle, imageIDPtr, errorOut)
+            }
+        }
+    }
 
     /// Creates a category row and returns the created category object.
     /// - Parameter title: Category title.

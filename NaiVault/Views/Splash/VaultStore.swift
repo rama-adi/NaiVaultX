@@ -246,6 +246,11 @@ final class VaultStore {
         guard let session else { throw NaiVaultActorError.closed }
         return try await session.insertImage(input)
     }
+    
+    func deleteImage(id: String) async throws -> Bool {
+        guard let session else { throw NaiVaultActorError.closed }
+        return try await session.deleteImage(id)
+    }
 
     func assignImageToCategory(imageID: String, categoryID: String) async throws {
         guard let session else { throw NaiVaultActorError.closed }

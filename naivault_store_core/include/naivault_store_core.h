@@ -34,6 +34,10 @@ char *naivault_store_insert_image(VaultHandle *handle,
                                   size_t thumbnail_len,
                                   char **error_out);
 
+bool naivault_store_delete_image(VaultHandle *handle,
+                                 const char *image_id,
+                                 char **error_out);
+
 char *naivault_store_add_category(VaultHandle *handle,
                                   const char *title,
                                   char **error_out);

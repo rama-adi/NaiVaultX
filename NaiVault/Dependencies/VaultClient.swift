@@ -4,6 +4,7 @@ import Foundation
 struct VaultSession: Sendable {
     var close: @Sendable () async -> Void
     var insertImage: @Sendable (NaiVaultImageInput) async throws -> String
+    var deleteImage: @Sendable (String) async throws -> Bool
     var addCategory: @Sendable (String) async throws -> String
     var deleteCategory: @Sendable (String) async throws -> Bool
     var assignImageToCategory: @Sendable (String, String) async throws -> Void
@@ -57,6 +58,9 @@ extension VaultSession {
             },
             insertImage: { input in
                 try await actor.insertImage(input)
+            },
+            deleteImage: { id in
+                try await actor.deleteImage(id: id)
             },
             addCategory: { title in
                 try await actor.addCategory(title: title)
@@ -120,6 +124,9 @@ extension VaultSession {
             },
             insertImage: { input in
                 try await backend.insertImage(input)
+            },
+            deleteImage: { id in
+                try await backend.deleteImage(id: id)
             },
             addCategory: { title in
                 try await backend.addCategory(title: title)
@@ -273,6 +280,19 @@ fileprivate actor MockVaultBackend {
         )
 
         return id
+    }
+    
+    func deleteImage(id: String) throws -> Bool {
+        try ensureOpen()
+        let originalCount = images.count
+        images.removeAll { $0.id == id }
+        guard images.count != originalCount else { return false }
+        
+        let usedCaptionIDs = Set(images.flatMap { image in
+            image.captions.map(\.id)
+        })
+        captions.removeAll { !usedCaptionIDs.contains($0.id) }
+        return true
     }
 
     func assignImageToCategory(imageID: String, categoryID: String) throws {

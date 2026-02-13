@@ -87,6 +87,21 @@ pub unsafe extern "C" fn naivault_store_insert_image(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn naivault_store_delete_image(
+    handle: *mut VaultHandle,
+    image_id: *const c_char,
+    error_out: *mut *mut c_char,
+) -> bool {
+    match delete_image(handle, image_id) {
+        Ok(deleted) => deleted,
+        Err(message) => {
+            write_error(error_out, &message);
+            false
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn naivault_store_add_category(
     handle: *mut VaultHandle,
     title: *const c_char,
@@ -329,6 +344,16 @@ fn add_category(handle: *mut VaultHandle, title: *const c_char) -> Result<String
         .lock()
         .map_err(|_| String::from("vault mutex poisoned"))?;
     guard.add_category(&title).map_err(|e| e.to_string())
+}
+
+fn delete_image(handle: *mut VaultHandle, image_id: *const c_char) -> Result<bool, String> {
+    let handle = handle_ref(handle)?;
+    let image_id = required_cstr(image_id, "image_id")?;
+    let guard = handle
+        .inner
+        .lock()
+        .map_err(|_| String::from("vault mutex poisoned"))?;
+    guard.delete_image(&image_id).map_err(|e| e.to_string())
 }
 
 fn assign_image_to_category(

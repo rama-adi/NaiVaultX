@@ -21,6 +21,7 @@ class ThumbnailGridView: NSView {
     
     var onThumbnailSelected: ((NaiVaultThumbnail) -> Void)?
     var onCopyRequested: ((String) -> Void)?
+    var onDeleteRequested: ((String) -> Void)?
     
     // MARK: - Initialization
     
@@ -85,7 +86,7 @@ class ThumbnailGridView: NSView {
     private func setupKeyboardHandling() {
         keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
-            guard event.modifierFlags.contains(.command), event.keyCode == 8 else {
+            guard event.modifierFlags.contains(.command) else {
                 return event
             }
             guard let responder = self.window?.firstResponder else {
@@ -100,8 +101,16 @@ class ThumbnailGridView: NSView {
             }
             
             guard isResponderInGrid else { return event }
-            self.copySelectedThumbnail()
-            return nil
+            switch event.keyCode {
+            case 8: // Cmd+C
+                self.copySelectedThumbnail()
+                return nil
+            case 51: // Cmd+Delete
+                self.deleteSelectedThumbnail()
+                return nil
+            default:
+                return event
+            }
         }
     }
     
@@ -194,6 +203,11 @@ class ThumbnailGridView: NSView {
         guard let selectedThumbnailID else { return }
         onCopyRequested?(selectedThumbnailID)
     }
+    
+    private func deleteSelectedThumbnail() {
+        guard let selectedThumbnailID else { return }
+        onDeleteRequested?(selectedThumbnailID)
+    }
 }
 
 // MARK: - NSCollectionViewDataSource
@@ -219,6 +233,9 @@ extension ThumbnailGridView: NSCollectionViewDataSource {
         }
         item.onCopyRequested = { [weak self] in
             self?.onCopyRequested?(thumbnail.id)
+        }
+        item.onDeleteRequested = { [weak self] in
+            self?.onDeleteRequested?(thumbnail.id)
         }
         
         return item
@@ -247,12 +264,20 @@ class ThumbnailGridItem: NSCollectionViewItem {
     private let captionLabel = NSTextField()
     var onRequestSelection: (() -> Void)?
     var onCopyRequested: (() -> Void)?
+    var onDeleteRequested: (() -> Void)?
     
     private lazy var contextMenu: NSMenu = {
         let menu = NSMenu(title: "Thumbnail Menu")
-        let copyItem = NSMenuItem(title: "Copy", action: #selector(copyFromContextMenu), keyEquivalent: "")
+        let copyItem = NSMenuItem(title: "Copy", action: #selector(copyFromContextMenu), keyEquivalent: "c")
         copyItem.target = self
+        copyItem.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy")
         menu.addItem(copyItem)
+        menu.addItem(.separator())
+        let deleteItem = NSMenuItem(title: "Delete", action: #selector(deleteFromContextMenu), keyEquivalent: "\u{8}")
+        deleteItem.keyEquivalentModifierMask = [.command]
+        deleteItem.target = self
+        deleteItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete")
+        menu.addItem(deleteItem)
         return menu
     }()
     
@@ -329,6 +354,10 @@ class ThumbnailGridItem: NSCollectionViewItem {
     
     @objc private func copyFromContextMenu() {
         onCopyRequested?()
+    }
+    
+    @objc private func deleteFromContextMenu() {
+        onDeleteRequested?()
     }
 }
 

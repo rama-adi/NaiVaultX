@@ -54,6 +54,9 @@ struct ImageGalleryView: View {
                         },
                         onCopyRequested: { imageID in
                             copySelectedFullSizeImage(imageID: imageID)
+                        },
+                        onDeleteRequested: { imageID in
+                            deleteSelectedImage(imageID: imageID)
                         }
                     )
                 } else {
@@ -71,6 +74,9 @@ struct ImageGalleryView: View {
                         },
                         onCopyRequested: { imageID in
                             copySelectedFullSizeImage(imageID: imageID)
+                        },
+                        onDeleteRequested: { imageID in
+                            deleteSelectedImage(imageID: imageID)
                         },
                         fullSizeImage: fullSizeImage,
                         fullSizeImageID: fullSizeImageID,
@@ -414,6 +420,34 @@ struct ImageGalleryView: View {
                 }
             } catch {
                 print("ERROR: Failed to copy full-size image: \(error.localizedDescription)")
+            }
+        }
+    }
+    
+    private func deleteSelectedImage(imageID: String? = nil) {
+        guard let targetImageID = imageID ?? selectedThumbnail?.id else { return }
+        
+        Task {
+            do {
+                let deleted = try await store.deleteImage(id: targetImageID)
+                guard deleted else { return }
+                
+                await MainActor.run {
+                    runtimeCache.removeAll(for: targetImageID)
+                    if selectedThumbnail?.id == targetImageID {
+                        selectedThumbnail = nil
+                        selectedMetadata = nil
+                    }
+                    if fullSizeImageID == targetImageID {
+                        fullSizeImage = nil
+                        fullSizeImageID = nil
+                        isLoadingFullImage = false
+                    }
+                    pendingFullImageID = nil
+                    loadThumbnails()
+                }
+            } catch {
+                print("ERROR: Failed to delete image: \(error.localizedDescription)")
             }
         }
     }

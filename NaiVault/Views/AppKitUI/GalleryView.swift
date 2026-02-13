@@ -131,13 +131,19 @@ class GalleryView: NSView {
     }
     
     private func buildMainImageContextMenu() -> NSMenu {
+        let assignedCategoryIDs = currentAssignedCategoryIDs()
         let menu = NSMenu(title: "Image Menu")
         let copyItem = NSMenuItem(title: "Copy", action: #selector(copyFromMainImageContextMenu), keyEquivalent: "c")
         copyItem.target = self
         copyItem.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy")
         menu.addItem(copyItem)
         
-        menu.addItem(makeAddToCategoryItem(action: #selector(assignCategoryFromMainImageMenu(_:))))
+        menu.addItem(
+            makeAddToCategoryItem(
+                action: #selector(assignCategoryFromMainImageMenu(_:)),
+                assignedCategoryIDs: assignedCategoryIDs
+            )
+        )
         menu.addItem(.separator())
         
         let deleteItem = NSMenuItem(title: "Delete", action: #selector(deleteFromMainImageContextMenu), keyEquivalent: "\u{8}")
@@ -148,7 +154,12 @@ class GalleryView: NSView {
         return menu
     }
     
-    private func makeAddToCategoryItem(action: Selector) -> NSMenuItem {
+    private func currentAssignedCategoryIDs() -> Set<String> {
+        guard thumbnails.indices.contains(currentIndex) else { return [] }
+        return Set(thumbnails[currentIndex].categories.map(\.id))
+    }
+    
+    private func makeAddToCategoryItem(action: Selector, assignedCategoryIDs: Set<String>) -> NSMenuItem {
         let addItem = NSMenuItem(title: "Add to Category", action: nil, keyEquivalent: "")
         addItem.image = NSImage(systemSymbolName: "folder.badge.plus", accessibilityDescription: "Add to Category")
         
@@ -162,6 +173,7 @@ class GalleryView: NSView {
                 let item = NSMenuItem(title: category.title, action: action, keyEquivalent: "")
                 item.target = self
                 item.representedObject = category.id
+                item.state = assignedCategoryIDs.contains(category.id) ? .on : .off
                 submenu.addItem(item)
             }
         }
@@ -226,10 +238,18 @@ class GalleryView: NSView {
         // Only rebuild if thumbnails actually changed
         let thumbnailsChanged = newSorted.count != thumbnails.count || 
             zip(newSorted, thumbnails).contains { $0.id != $1.id }
-        
-        guard thumbnailsChanged else { return }
-        
+
         self.thumbnails = newSorted
+
+        guard thumbnailsChanged else {
+            // IDs are stable but metadata (like assigned categories) may have changed.
+            for (index, button) in thumbnailButtons.enumerated() where newSorted.indices.contains(index) {
+                button.assignedCategoryIDs = Set(newSorted[index].categories.map(\.id))
+            }
+            rebuildContextMenus()
+            return
+        }
+        
         rebuildThumbnailStrip()
         
         if !thumbnails.isEmpty && currentIndex == 0 && loadedImageID == nil {
@@ -284,6 +304,7 @@ class GalleryView: NSView {
                 self.assignCurrentSelectionToCategory(categoryID)
             }
             button.availableCategories = availableCategories
+            button.assignedCategoryIDs = Set(thumbnail.categories.map(\.id))
             button.translatesAutoresizingMaskIntoConstraints = false
             
             NSLayoutConstraint.activate([
@@ -317,6 +338,7 @@ class GalleryView: NSView {
         
         // Notify delegate
         onThumbnailIndexChanged?(index)
+        rebuildContextMenus()
         
         let thumbnail = thumbnails[index]
         onThumbnailSelected?(thumbnail.id)
@@ -380,6 +402,7 @@ private class ThumbnailButton: NSButton {
     var onDeleteRequested: (() -> Void)?
     var onAssignCategoryRequested: ((String) -> Void)?
     var availableCategories: [NaiVaultCategory] = []
+    var assignedCategoryIDs: Set<String> = []
     
     private func buildContextMenu() -> NSMenu {
         let menu = NSMenu(title: "Thumbnail Menu")
@@ -400,6 +423,7 @@ private class ThumbnailButton: NSButton {
                 let item = NSMenuItem(title: category.title, action: #selector(assignCategoryFromContextMenu(_:)), keyEquivalent: "")
                 item.target = self
                 item.representedObject = category.id
+                item.state = assignedCategoryIDs.contains(category.id) ? .on : .off
                 submenu.addItem(item)
             }
         }

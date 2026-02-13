@@ -126,6 +126,8 @@ class ThumbnailGridView: NSView {
         self.thumbnails = sorted
 
         guard idsChanged else {
+            // IDs are stable but category assignments can change; refresh item menus/checkmarks.
+            collectionView.reloadData()
             restoreSelectionIfPossible()
             return
         }
@@ -273,6 +275,7 @@ class ThumbnailGridItem: NSCollectionViewItem {
     var onDeleteRequested: (() -> Void)?
     var onAssignCategoryRequested: ((String) -> Void)?
     var availableCategories: [NaiVaultCategory] = []
+    var assignedCategoryIDs: Set<String> = []
     
     private func buildContextMenu() -> NSMenu {
         let menu = NSMenu(title: "Thumbnail Menu")
@@ -293,6 +296,7 @@ class ThumbnailGridItem: NSCollectionViewItem {
                 let item = NSMenuItem(title: category.title, action: #selector(assignCategoryFromContextMenu(_:)), keyEquivalent: "")
                 item.target = self
                 item.representedObject = category.id
+                item.state = assignedCategoryIDs.contains(category.id) ? .on : .off
                 submenu.addItem(item)
             }
         }
@@ -362,6 +366,8 @@ class ThumbnailGridItem: NSCollectionViewItem {
     }
     
     func configure(with thumbnail: NaiVaultThumbnail) {
+        assignedCategoryIDs = Set(thumbnail.categories.map(\.id))
+        
         // Set thumbnail image
         if let nsImage = NSImage(data: thumbnail.thumbnailData) {
             thumbnailImageView.image = nsImage

@@ -26,6 +26,7 @@ final class HomeViewModel {
     var selectedSidebarItem: SidebarSelection?
     var isShowingFileImporter = false
     var imageImportPreviewData: ImageImportData?
+    var galleryRefreshToken = 0
 
     init(store: VaultStore, uuidGenerator: @escaping () -> UUID = UUID.init) {
         self.store = store
@@ -66,6 +67,7 @@ final class HomeViewModel {
 
     func imageSavedToVault() {
         store.loadCaptions()
+        galleryRefreshToken &+= 1
     }
 
     private func refreshVaultDataIfNeeded() {

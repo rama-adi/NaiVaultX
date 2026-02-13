@@ -12,6 +12,7 @@ import AppKit
 struct ImageGalleryView: View {
     let store: VaultStore
     let categoryID: String?
+    let refreshToken: Int
     @AppStorage("prefersFastMetadataPath") private var prefersFastMetadataPath = true
     
     @State private var thumbnails: [NaiVaultThumbnail] = []
@@ -147,6 +148,10 @@ struct ImageGalleryView: View {
             if store.isVaultOpen {
                 loadThumbnails()
             }
+        }
+        .onChange(of: refreshToken) { _, _ in
+            guard store.isVaultOpen else { return }
+            loadThumbnails()
         }
         .onChange(of: isInspectorPresented) { _, isPresented in
             guard isPresented, selectedMetadata == nil, let imageID = selectedThumbnail?.id else { return }
@@ -465,5 +470,5 @@ struct ImageGalleryView: View {
 }
 
 #Preview {
-    ImageGalleryView(store: VaultStore.previewUnlockedSeeded(), categoryID: nil)
+    ImageGalleryView(store: VaultStore.previewUnlockedSeeded(), categoryID: nil, refreshToken: 0)
 }

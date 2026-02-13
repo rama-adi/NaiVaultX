@@ -87,7 +87,11 @@ struct HomeView: View {
         } else {
             switch model.selectedSidebarItem {
             case .items:
-                ImageGalleryView(store: model.store, categoryID: nil)
+                ImageGalleryView(
+                    store: model.store,
+                    categoryID: nil,
+                    refreshToken: model.galleryRefreshToken
+                )
             case .bulkIngest:
                 BulkIngestView(store: model.store)
             case .tags:

@@ -13,7 +13,7 @@ struct CategoryGalleryView: View {
     let store: VaultStore
     
     var body: some View {
-        ImageGalleryView(store: store, categoryID: category.id)
+        ImageGalleryView(store: store, categoryID: category.id, refreshToken: 0)
             .navigationTitle(category.title)
     }
 }

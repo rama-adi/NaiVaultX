@@ -18,15 +18,8 @@ struct NaiVaultApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
-        
-        WindowGroup(id: "createVault") {
-            CreateVaultView(store: store, isPresented: .constant(true))
-                .environment(store)
-        }
-        .windowStyle(.hiddenTitleBar)
-        .windowResizability(.contentSize)
         .defaultWindowPlacement { content, context in
-            let size = CGSize(width: 520, height: 580)
+            let size = CGSize(width: 800, height: 600)
             let displayBounds = context.defaultDisplay.visibleRect
             let position = CGPoint(
                 x: displayBounds.midX - size.width / 2,
@@ -34,23 +27,7 @@ struct NaiVaultApp: App {
             )
             return WindowPlacement(position, size: size)
         }
-        
-        WindowGroup(id: "unlockVault") {
-            UnlockVaultView(store: store, isPresented: .constant(true))
-                .environment(store)
-        }
-        .windowStyle(.hiddenTitleBar)
-        .windowResizability(.contentSize)
-        .defaultWindowPlacement { content, context in
-            let size = CGSize(width: 520, height: 620)
-            let displayBounds = context.defaultDisplay.visibleRect
-            let position = CGPoint(
-                x: displayBounds.midX - size.width / 2,
-                y: displayBounds.midY - size.height / 2
-            )
-            return WindowPlacement(position, size: size)
-        }
-        
+
         WindowGroup(id: "welcome") {
             WelcomeSheetView(onContinue: {})
                 .environment(store)

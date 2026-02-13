@@ -10,77 +10,85 @@ import SwiftUI
 struct SplashView: View {
     @Bindable var store: VaultStore
     @AppStorage("hasSeenWelcomeToNaiVault") private var hasSeenWelcomeToNaiVault = false
-    @State private var presentedSheet: PresentedSheet?
+    @State private var path: [SplashRoute] = []
+    @State private var hasEvaluatedWelcome = false
+    @Environment(\.openWindow) private var openWindow
 
-    private enum PresentedSheet: String, Identifiable {
-        case welcome
-        case create
+    private enum SplashRoute: Hashable {
         case unlock
-
-        var id: String { rawValue }
+        case create
     }
     
-    @Environment(\.openWindow) private var openWindow
-    
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer()
-            
-            VStack(spacing: 24) {
-                // App icon and title
-                Image(systemName: "lock.shield.fill")
-                    .font(.system(size: 64))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [.blue, .cyan],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
+        NavigationStack(path: $path) {
+            VStack(spacing: 0) {
+                Spacer()
+
+                VStack(spacing: 24) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.system(size: 64))
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [.blue, .cyan],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
                         )
-                    )
-                
-                VStack(spacing: 8) {
-                    Text("NaiVault")
-                        .font(.system(size: 38, weight: .bold, design: .rounded))
-                    
-                    Text("Secure image vault for NovelAI workflows")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                }
-                
-                // Action buttons
-                VStack(spacing: 12) {
-                    actionRow(
-                        icon: "folder.badge.gearshape",
-                        title: "Open Existing Vault",
-                        detail: "Open and manage your existing .naivl vault file"
-                    ) {
-                        openWindow(id: "unlockVault")
+
+                    VStack(spacing: 8) {
+                        Text("NaiVault")
+                            .font(.system(size: 38, weight: .bold, design: .rounded))
+
+                        Text("Secure image vault for NovelAI workflows")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
                     }
-                    
-                    actionRow(
-                        icon: "plus.square.on.square",
-                        title: "Create New Vault",
-                        detail: "Create a new encrypted vault file and start importing images"
-                    ) {
-                        openWindow(id: "createVault")
+
+                    VStack(spacing: 12) {
+                        actionRow(
+                            icon: "folder.badge.gearshape",
+                            title: "Open Existing Vault",
+                            detail: "Open and manage your existing .naivl vault file",
+                            route: .unlock
+                        )
+
+                        actionRow(
+                            icon: "plus.square.on.square",
+                            title: "Create New Vault",
+                            detail: "Create a new encrypted vault file and start importing images",
+                            route: .create
+                        )
                     }
+                    .padding(.top, 16)
+                    .frame(width: 460)
                 }
-                .padding(.top, 16)
-                .frame(width: 460)
+
+                Spacer()
+                Spacer()
+
+                if store.isBusy || !store.statusMessage.isEmpty {
+                    statusText
+                        .padding(.bottom, 20)
+                }
             }
-            
-            Spacer()
-            Spacer()
-            
-            // Status message if needed
-            if store.isBusy || !store.statusMessage.isEmpty {
-                statusText
-                    .padding(.bottom, 20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .navigationDestination(for: SplashRoute.self) { route in
+                switch route {
+                case .unlock:
+                    UnlockVaultView(store: store) {
+                        path.removeLast()
+                    }
+                case .create:
+                    CreateVaultView(store: store) {
+                        path.removeLast()
+                    }
+                }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
+            guard !hasEvaluatedWelcome else { return }
+            hasEvaluatedWelcome = true
             if !hasSeenWelcomeToNaiVault {
                 openWindow(id: "welcome")
                 hasSeenWelcomeToNaiVault = true
@@ -107,8 +115,8 @@ struct SplashView: View {
         }
     }
 
-    private func actionRow(icon: String, title: String, detail: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func actionRow(icon: String, title: String, detail: String, route: SplashRoute) -> some View {
+        NavigationLink(value: route) {
             HStack(alignment: .top, spacing: 14) {
                 Image(systemName: icon)
                     .font(.system(size: 18, weight: .medium))

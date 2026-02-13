@@ -18,9 +18,7 @@ struct ContentView: View {
                 HomeView(store: store)
             } else {
                 // Show splash screen when vault is not open
-                NavigationStack {
-                    SplashView(store: store)
-                }
+                SplashView(store: store)
             }
         }
     }

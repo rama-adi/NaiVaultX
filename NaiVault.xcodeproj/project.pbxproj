@@ -183,7 +183,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\n\nexport PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\nexport CARGO_TARGET_DIR=\"$SRCROOT/.cargo-target\"\n\n# Build a universal (arm64 + x86_64) static lib for Archive.\nmkdir -p \"$CARGO_TARGET_DIR/release\"\n\ncd \"$SRCROOT/naivault_store_core\"\n\nif command -v rustup >/dev/null 2>&1; then\n  rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null\nfi\n\ncargo build --release --target aarch64-apple-darwin\ncargo build --release --target x86_64-apple-darwin\n\nlipo -create \\\n  \"$CARGO_TARGET_DIR/aarch64-apple-darwin/release/libnaivault_store_core.a\" \\\n  \"$CARGO_TARGET_DIR/x86_64-apple-darwin/release/libnaivault_store_core.a\" \\\n  -output \"$CARGO_TARGET_DIR/release/libnaivault_store_core.a\"\n";
+			shellScript = "set -e\n\nexport PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\n\n# Ensure Rust uses the same minimum OS version as Xcode.\nDEPLOYMENT_TARGET=\"${MACOSX_DEPLOYMENT_TARGET:-14.0}\"\nexport MACOSX_DEPLOYMENT_TARGET=\"$DEPLOYMENT_TARGET\"\n\n# Keep the final universal archive path stable for Xcode, but isolate Cargo artifacts by deployment target\n# to avoid stale-object warnings when changing MACOSX_DEPLOYMENT_TARGET.\nOUT_DIR=\"$SRCROOT/.cargo-target\"\nRUST_TARGET_DIR=\"$OUT_DIR/rust-macos${DEPLOYMENT_TARGET}\"\nexport CARGO_TARGET_DIR=\"$RUST_TARGET_DIR\"\n\n# Build a universal (arm64 + x86_64) static lib for Archive.\nmkdir -p \"$OUT_DIR/release\"\n\ncd \"$SRCROOT/naivault_store_core\"\n\nif command -v rustup >/dev/null 2>&1; then\n  rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null\nfi\n\ncargo build --release --target aarch64-apple-darwin\ncargo build --release --target x86_64-apple-darwin\n\nlipo -create \\\n  \"$CARGO_TARGET_DIR/aarch64-apple-darwin/release/libnaivault_store_core.a\" \\\n  \"$CARGO_TARGET_DIR/x86_64-apple-darwin/release/libnaivault_store_core.a\" \\\n  -output \"$OUT_DIR/release/libnaivault_store_core.a\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -357,7 +357,7 @@
 					"$(inherited)",
 					"$(PROJECT_DIR)/.cargo-target/release",
 				);
-				MACOSX_DEPLOYMENT_TARGET = 15.6;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.ramaadi.NaiVault;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -418,7 +418,7 @@
 					"$(inherited)",
 					"$(PROJECT_DIR)/.cargo-target/release",
 				);
-				MACOSX_DEPLOYMENT_TARGET = 15.6;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.ramaadi.NaiVault;
 				PRODUCT_NAME = "$(TARGET_NAME)";

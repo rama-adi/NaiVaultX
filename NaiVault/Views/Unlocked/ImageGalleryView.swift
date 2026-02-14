@@ -134,7 +134,9 @@ struct ImageGalleryView: View {
                     }
                 }
 
-                ToolbarSpacer(.flexible)
+                if #available(macOS 26, *) {
+                    ToolbarSpacer(.flexible)
+                }
             }
         }
         .inspector(isPresented: $isInspectorPresented) {

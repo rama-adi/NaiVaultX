@@ -29,7 +29,9 @@ struct ImagePreviewSheet: View {
                         .disabled(isSaving)
                 }
 
-                ToolbarSpacer(.flexible)
+                if #available(macOS 26, *) {
+                    ToolbarSpacer(.flexible)
+                }
 
                 ToolbarItem(id: "save-to-vault", placement: .confirmationAction) {
                     Button(isSaving ? "Saving..." : "Save to Vault") {

@@ -167,7 +167,9 @@ struct TagsView: View {
                 .help(isTagListPresented ? "Hide tag list" : "Show tag list")
             }
 
-            ToolbarSpacer(.fixed)
+            if #available(macOS 26, *) {
+                ToolbarSpacer(.fixed)
+            }
 
             ToolbarItem(id: "view-mode", placement: .secondaryAction) {
                 Picker("View Mode", selection: $viewMode) {
@@ -203,7 +205,9 @@ struct TagsView: View {
                     .disabled(selectedCaption == nil || selectedTagThumbnails.isEmpty)
             }
 
-            ToolbarSpacer(.flexible)
+            if #available(macOS 26, *) {
+                ToolbarSpacer(.flexible)
+            }
 
             ToolbarItem(id: "resync-tags", placement: .primaryAction) {
                 Button {

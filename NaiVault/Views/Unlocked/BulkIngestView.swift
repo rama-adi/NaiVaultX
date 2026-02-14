@@ -115,7 +115,9 @@ struct BulkIngestView: View {
                 .disabled(model.isLoading)
             }
 
-            ToolbarSpacer(.flexible)
+            if #available(macOS 26, *) {
+                ToolbarSpacer(.flexible)
+            }
 
             ToolbarItem(id: "ingest-images", placement: .primaryAction) {
                 Button(action: model.ingestImages) {

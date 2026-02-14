@@ -32,6 +32,7 @@ struct ImageInspectorView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let thumbnail {
+                    infoSection(thumbnail)
                     captionSection(thumbnail)
                     categorySection(thumbnail)
                     metadataSection
@@ -47,6 +48,32 @@ struct ImageInspectorView: View {
             .padding(16)
         }
         .frame(minWidth: 300)
+    }
+
+    @ViewBuilder
+    private func infoSection(_ thumbnail: NaiVaultThumbnail) -> some View {
+        GroupBox("Info") {
+            VStack(alignment: .leading, spacing: 6) {
+                if thumbnail.createdAt > 0 {
+                    let createdDate = Date(timeIntervalSince1970: TimeInterval(thumbnail.createdAt))
+                    metadataRow(
+                        label: "Created",
+                        value: createdDate.formatted(date: .abbreviated, time: .shortened)
+                    )
+                    Text(createdDate, style: .relative)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Created")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text("Unknown")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     @ViewBuilder

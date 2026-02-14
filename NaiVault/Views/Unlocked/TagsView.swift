@@ -243,10 +243,10 @@ struct TagsView: View {
             }
             
             do {
-                let page = try await store.loadThumbnails(limit: 1000, offset: 0)
+                let items = try await store.loadAllThumbnails()
                 await MainActor.run {
-                    allThumbnails = page.items
-                    rebuildTagIndex(from: page.items)
+                    allThumbnails = items
+                    rebuildTagIndex(from: items)
                     isLoadingThumbnails = false
                 }
             } catch {
@@ -268,10 +268,10 @@ struct TagsView: View {
             
             do {
                 _ = try await store.loadCaptionsNow()
-                let page = try await store.loadThumbnails(limit: 1000, offset: 0)
+                let items = try await store.loadAllThumbnails()
                 await MainActor.run {
-                    allThumbnails = page.items
-                    rebuildTagIndex(from: page.items)
+                    allThumbnails = items
+                    rebuildTagIndex(from: items)
                     ensureValidSelection()
                     isResyncing = false
                 }

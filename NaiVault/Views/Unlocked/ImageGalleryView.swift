@@ -39,10 +39,11 @@ struct ImageGalleryView: View {
         case gallery
     }
     
+    @ViewBuilder
     var body: some View {
         let filteredThumbnails = filters.apply(to: thumbnails)
 
-        VStack(spacing: 0) {
+        let content = VStack(spacing: 0) {
             if isLoadingThumbnails {
                 loadingStateView
             } else if thumbnails.isEmpty {
@@ -99,7 +100,6 @@ struct ImageGalleryView: View {
                 }
             }
         }
-        .ignoresSafeArea(edges: .top)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar(id: "image-gallery-toolbar") {
             if store.isVaultOpen {
@@ -192,6 +192,12 @@ struct ImageGalleryView: View {
             copyOverlayTask?.cancel()
             pendingFullImageID = nil
             isFullImageLoadInFlight = false
+        }
+
+        if #available(macOS 26, *) {
+            content.ignoresSafeArea(edges: .top)
+        } else {
+            content
         }
     }
     
@@ -310,21 +316,22 @@ struct ImageGalleryView: View {
             }
             
             do {
-                let page: NaiVaultThumbnailPage
-                
-                // Use category-specific API if categoryID is provided
+                let items: [NaiVaultThumbnail]
+
+                // Use category-specific API if categoryID is provided.
+                // NOTE: We page through results so "All Items" actually includes all images.
                 if let categoryID = categoryID {
-                    page = try await store.loadThumbnailsByCategoryID(categoryID, limit: 1000, offset: 0)
-                    print("✓ Loaded \(page.items.count) thumbnails for category \(categoryID) (total: \(page.total))")
+                    items = try await store.loadAllThumbnailsByCategoryID(categoryID)
+                    print("✓ Loaded \(items.count) thumbnails for category \(categoryID)")
                 } else {
-                    page = try await store.loadThumbnails(limit: 1000, offset: 0)
-                    print("✓ Loaded \(page.items.count) thumbnails (total: \(page.total))")
+                    items = try await store.loadAllThumbnails()
+                    print("✓ Loaded \(items.count) thumbnails")
                 }
                 
                 await MainActor.run {
-                    self.thumbnails = page.items
+                    self.thumbnails = items
                     if let currentSelectionID = selectedThumbnail?.id {
-                        selectedThumbnail = page.items.first(where: { $0.id == currentSelectionID })
+                        selectedThumbnail = items.first(where: { $0.id == currentSelectionID })
                     }
                     isLoadingThumbnails = false
                 }

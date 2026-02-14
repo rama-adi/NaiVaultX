@@ -267,6 +267,42 @@ final class VaultStore {
         return try await session.loadThumbnailsByCategoryID(categoryID, limit, offset)
     }
 
+    func loadAllThumbnails(pageSize: Int = 500) async throws -> [NaiVaultThumbnail] {
+        guard let session else { throw NaiVaultActorError.closed }
+
+        var all: [NaiVaultThumbnail] = []
+        var offset = 0
+        var total = Int.max
+
+        while offset < total {
+            let page = try await session.loadThumbnails(pageSize, offset)
+            total = page.total
+            all.append(contentsOf: page.items)
+            offset += page.items.count
+            if page.items.isEmpty { break }
+        }
+
+        return all
+    }
+
+    func loadAllThumbnailsByCategoryID(_ categoryID: String, pageSize: Int = 500) async throws -> [NaiVaultThumbnail] {
+        guard let session else { throw NaiVaultActorError.closed }
+
+        var all: [NaiVaultThumbnail] = []
+        var offset = 0
+        var total = Int.max
+
+        while offset < total {
+            let page = try await session.loadThumbnailsByCategoryID(categoryID, pageSize, offset)
+            total = page.total
+            all.append(contentsOf: page.items)
+            offset += page.items.count
+            if page.items.isEmpty { break }
+        }
+
+        return all
+    }
+
     func loadFullImage(id: String) async throws -> NaiVaultFullImage {
         guard let session else { throw NaiVaultActorError.closed }
         return try await session.loadFullImage(id)

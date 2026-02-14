@@ -118,12 +118,10 @@ class ThumbnailGridView: NSView {
     
     // MARK: - Public Methods
     
-    /// Updates the grid with new thumbnails sorted by creation date (newest first).
+    /// Updates the grid with new thumbnails. The caller is responsible for ordering.
     func updateThumbnails(_ newThumbnails: [NaiVaultThumbnail]) {
-        // Sort by created_at descending (newest first)
-        let sorted = newThumbnails.sorted { $0.createdAt > $1.createdAt }
-        let idsChanged = sorted.count != thumbnails.count || zip(sorted, thumbnails).contains { $0.id != $1.id }
-        self.thumbnails = sorted
+        let idsChanged = newThumbnails.count != thumbnails.count || zip(newThumbnails, thumbnails).contains { $0.id != $1.id }
+        self.thumbnails = newThumbnails
 
         guard idsChanged else {
             // IDs are stable but category assignments can change; refresh item menus/checkmarks.

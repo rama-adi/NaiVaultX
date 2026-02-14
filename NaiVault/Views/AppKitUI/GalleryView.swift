@@ -233,28 +233,41 @@ class GalleryView: NSView {
     // MARK: - Public Methods
     
     func updateThumbnails(_ newThumbnails: [NaiVaultThumbnail]) {
-        let newSorted = newThumbnails.sorted { $0.createdAt > $1.createdAt }
+        // The caller controls ordering (filters/sort). Do not re-sort here, or UI sort won't apply.
+        let newOrdered = newThumbnails
+        let previouslySelectedID: String? = {
+            guard thumbnails.indices.contains(currentIndex) else { return nil }
+            return thumbnails[currentIndex].id
+        }()
         
         // Only rebuild if thumbnails actually changed
-        let thumbnailsChanged = newSorted.count != thumbnails.count || 
-            zip(newSorted, thumbnails).contains { $0.id != $1.id }
+        let thumbnailsChanged = newOrdered.count != thumbnails.count ||
+            zip(newOrdered, thumbnails).contains { $0.id != $1.id }
 
-        self.thumbnails = newSorted
+        self.thumbnails = newOrdered
 
         guard thumbnailsChanged else {
             // IDs are stable but metadata (like assigned categories) may have changed.
-            for (index, button) in thumbnailButtons.enumerated() where newSorted.indices.contains(index) {
-                button.assignedCategoryIDs = Set(newSorted[index].categories.map(\.id))
+            for (index, button) in thumbnailButtons.enumerated() where newOrdered.indices.contains(index) {
+                button.assignedCategoryIDs = Set(newOrdered[index].categories.map(\.id))
             }
             rebuildContextMenus()
             return
         }
         
         rebuildThumbnailStrip()
-        
-        if !thumbnails.isEmpty && currentIndex == 0 && loadedImageID == nil {
+
+        // Preserve selection across resort/filter changes when possible.
+        if let previouslySelectedID,
+           let newIndex = thumbnails.firstIndex(where: { $0.id == previouslySelectedID }) {
+            selectThumbnail(at: newIndex)
+        } else if !thumbnails.isEmpty && loadedImageID == nil {
             // Only auto-select first thumbnail on initial load
             selectThumbnail(at: 0)
+        } else if thumbnails.isEmpty {
+            currentIndex = 0
+        } else {
+            currentIndex = min(currentIndex, thumbnails.count - 1)
         }
     }
     

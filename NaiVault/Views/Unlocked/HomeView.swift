@@ -47,19 +47,20 @@ struct HomeView: View {
             .navigationSplitViewColumnWidth(min: 200, ideal: 250, max: 300)
             .disabled(!model.store.isVaultOpen)
         } detail: {
-            detailContent(model: model)
+            let detail = detailContent(model: model)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .toolbar(id: "home-detail-toolbar") {
-                    if model.shouldShowUploadAction {
-                        ToolbarItem(id: "upload-image", placement: .primaryAction) {
-                            Button {
-                                model.openImageImporter()
-                            } label: {
-                                Label("Upload Image", systemImage: "square.and.arrow.up")
-                            }
+
+            detail.toolbar {
+                if model.shouldShowUploadAction {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            model.openImageImporter()
+                        } label: {
+                            Label("Upload Image", systemImage: "square.and.arrow.up")
                         }
                     }
                 }
+            }
         }
         .fileImporter(
             isPresented: $model.isShowingFileImporter,

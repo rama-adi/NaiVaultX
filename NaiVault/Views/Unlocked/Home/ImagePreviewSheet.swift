@@ -23,8 +23,8 @@ struct ImagePreviewSheet: View {
                 .padding()
             }
             .navigationTitle("Import Image")
-            .toolbar(id: "image-preview-toolbar") {
-                ToolbarItem(id: "cancel", placement: .cancellationAction) {
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                         .disabled(isSaving)
                 }
@@ -33,7 +33,7 @@ struct ImagePreviewSheet: View {
                     ToolbarSpacer(.flexible)
                 }
 
-                ToolbarItem(id: "save-to-vault", placement: .confirmationAction) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button(isSaving ? "Saving..." : "Save to Vault") {
                         Task { await save() }
                     }

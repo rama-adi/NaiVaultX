@@ -38,7 +38,47 @@ struct ImageGalleryView: View {
         case thumbnail
         case gallery
     }
-    
+
+    @ToolbarContentBuilder
+    private func toolbarContent() -> some ToolbarContent {
+        if store.isVaultOpen {
+            ToolbarItem(placement: .secondaryAction) {
+                Picker("View Mode", selection: $viewMode) {
+                    Image(systemName: "square.grid.3x3")
+                        .tag(ViewMode.thumbnail)
+
+                    Image(systemName: "photo.on.rectangle")
+                        .tag(ViewMode.gallery)
+                }
+                .pickerStyle(.segmented)
+            }
+
+            ToolbarItem(placement: .secondaryAction) {
+                Button {
+                    isInspectorPresented.toggle()
+                } label: {
+                    Label("Inspector", systemImage: "sidebar.trailing")
+                }
+                .disabled(selectedThumbnail == nil)
+            }
+
+            ToolbarItem(placement: .secondaryAction) {
+                GalleryFilterMenu(filters: $filters, categories: store.categories)
+                    .disabled(thumbnails.isEmpty)
+            }
+
+            ToolbarItem(placement: .secondaryAction) {
+                Menu("Performance") {
+                    Toggle("Fast Metadata Path", isOn: $prefersFastMetadataPath)
+                }
+            }
+
+            if #available(macOS 26, *) {
+                ToolbarSpacer(.flexible)
+            }
+        }
+    }
+
     @ViewBuilder
     var body: some View {
         let filteredThumbnails = filters.apply(to: thumbnails)
@@ -101,44 +141,6 @@ struct ImageGalleryView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .toolbar(id: "image-gallery-toolbar") {
-            if store.isVaultOpen {
-                ToolbarItem(id: "view-mode", placement: .secondaryAction) {
-                    Picker("View Mode", selection: $viewMode) {
-                        Image(systemName: "square.grid.3x3")
-                            .tag(ViewMode.thumbnail)
-                        
-                        Image(systemName: "photo.on.rectangle")
-                            .tag(ViewMode.gallery)
-                    }
-                    .pickerStyle(.segmented)
-                }
-
-                ToolbarItem(id: "toggle-inspector", placement: .secondaryAction) {
-                    Button {
-                        isInspectorPresented.toggle()
-                    } label: {
-                        Label("Inspector", systemImage: "sidebar.trailing")
-                    }
-                    .disabled(selectedThumbnail == nil)
-                }
-
-                ToolbarItem(id: "filters-menu", placement: .secondaryAction) {
-                    GalleryFilterMenu(filters: $filters, categories: store.categories)
-                        .disabled(thumbnails.isEmpty)
-                }
-
-                ToolbarItem(id: "performance-menu", placement: .secondaryAction) {
-                    Menu("Performance") {
-                        Toggle("Fast Metadata Path", isOn: $prefersFastMetadataPath)
-                    }
-                }
-
-                if #available(macOS 26, *) {
-                    ToolbarSpacer(.flexible)
-                }
-            }
-        }
         .inspector(isPresented: $isInspectorPresented) {
             ImageInspectorView(
                 thumbnail: selectedThumbnail,
@@ -195,9 +197,12 @@ struct ImageGalleryView: View {
         }
 
         if #available(macOS 26, *) {
-            content.ignoresSafeArea(edges: .top)
+            content
+                .toolbar { toolbarContent() }
+                .ignoresSafeArea(edges: .top)
         } else {
             content
+                .toolbar { toolbarContent() }
         }
     }
     

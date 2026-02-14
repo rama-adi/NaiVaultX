@@ -64,9 +64,80 @@ struct TagsView: View {
     private var filteredSelectedTagThumbnails: [NaiVaultThumbnail] {
         galleryFilters.apply(to: selectedTagThumbnails)
     }
+
+    @ToolbarContentBuilder
+    private func toolbarContent() -> some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    isTagListPresented.toggle()
+                }
+            } label: {
+                Label(isTagListPresented ? "Hide Tags" : "Show Tags", systemImage: "sidebar.leading")
+            }
+            .help(isTagListPresented ? "Hide tag list" : "Show tag list")
+        }
+
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.fixed)
+        }
+
+        ToolbarItem(placement: .secondaryAction) {
+            Picker("View Mode", selection: $viewMode) {
+                Image(systemName: "square.grid.3x3")
+                    .tag(ViewMode.thumbnail)
+                Image(systemName: "photo.on.rectangle")
+                    .tag(ViewMode.gallery)
+            }
+            .pickerStyle(.segmented)
+            .disabled(selectedCaption == nil || isLoadingThumbnails)
+        }
+
+        ToolbarItem(placement: .secondaryAction) {
+            Button {
+                isInspectorPresented.toggle()
+            } label: {
+                Label(
+                    isInspectorPresented ? "Hide Inspector" : "Show Inspector",
+                    systemImage: "sidebar.trailing"
+                )
+            }
+            .help(isInspectorPresented ? "Hide inspector" : "Show inspector")
+        }
+
+        ToolbarItem(placement: .secondaryAction) {
+            Menu("Performance") {
+                Toggle("Fast Metadata Path", isOn: $prefersFastMetadataPath)
+            }
+        }
+
+        ToolbarItem(placement: .secondaryAction) {
+            GalleryFilterMenu(filters: $galleryFilters, categories: store.categories)
+                .disabled(selectedCaption == nil || selectedTagThumbnails.isEmpty)
+        }
+
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.flexible)
+        }
+
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                resyncTags()
+            } label: {
+                if isResyncing {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Label("Resync Tags", systemImage: "arrow.triangle.2.circlepath")
+                }
+            }
+            .help("Reload tags and tagged images from the vault")
+            .disabled(!store.isVaultOpen || isResyncing)
+        }
+    }
     
     var body: some View {
-        HStack(spacing: 0) {
+        let content = HStack(spacing: 0) {
             List(selection: $selectedCaptionID) {
                 if filteredCaptions.isEmpty {
                     ContentUnavailableView(
@@ -155,75 +226,8 @@ struct TagsView: View {
         .onChange(of: filteredCaptions.map(\.id)) { _, _ in
             ensureValidSelection()
         }
-        .toolbar(id: "tags-toolbar") {
-            ToolbarItem(id: "toggle-tag-list", placement: .navigation) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        isTagListPresented.toggle()
-                    }
-                } label: {
-                    Label(isTagListPresented ? "Hide Tags" : "Show Tags", systemImage: "sidebar.leading")
-                }
-                .help(isTagListPresented ? "Hide tag list" : "Show tag list")
-            }
 
-            if #available(macOS 26, *) {
-                ToolbarSpacer(.fixed)
-            }
-
-            ToolbarItem(id: "view-mode", placement: .secondaryAction) {
-                Picker("View Mode", selection: $viewMode) {
-                    Image(systemName: "square.grid.3x3")
-                        .tag(ViewMode.thumbnail)
-                    Image(systemName: "photo.on.rectangle")
-                        .tag(ViewMode.gallery)
-                }
-                .pickerStyle(.segmented)
-                .disabled(selectedCaption == nil || isLoadingThumbnails)
-            }
-
-            ToolbarItem(id: "toggle-inspector", placement: .secondaryAction) {
-                Button {
-                    isInspectorPresented.toggle()
-                } label: {
-                    Label(
-                        isInspectorPresented ? "Hide Inspector" : "Show Inspector",
-                        systemImage: "sidebar.trailing"
-                    )
-                }
-                .help(isInspectorPresented ? "Hide inspector" : "Show inspector")
-            }
-
-            ToolbarItem(id: "performance-menu", placement: .secondaryAction) {
-                Menu("Performance") {
-                    Toggle("Fast Metadata Path", isOn: $prefersFastMetadataPath)
-                }
-            }
-
-            ToolbarItem(id: "filters-menu", placement: .secondaryAction) {
-                GalleryFilterMenu(filters: $galleryFilters, categories: store.categories)
-                    .disabled(selectedCaption == nil || selectedTagThumbnails.isEmpty)
-            }
-
-            if #available(macOS 26, *) {
-                ToolbarSpacer(.flexible)
-            }
-
-            ToolbarItem(id: "resync-tags", placement: .primaryAction) {
-                Button {
-                    resyncTags()
-                } label: {
-                    if isResyncing {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Label("Resync Tags", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                }
-                .help("Reload tags and tagged images from the vault")
-                .disabled(!store.isVaultOpen || isResyncing)
-            }
-        }
+        content.toolbar { toolbarContent() }
     }
     
     private func ensureValidSelection() {

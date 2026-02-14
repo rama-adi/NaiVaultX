@@ -100,15 +100,15 @@ struct BulkIngestView: View {
                 imageTable(model: model)
             }
         }
-        .toolbar(id: "bulk-ingest-toolbar") {
-            ToolbarItem(id: "open-folder", placement: .secondaryAction) {
+        .toolbar {
+            ToolbarItem(placement: .secondaryAction) {
                 Button(action: model.openUploadFolder) {
                     Label("Open Folder", systemImage: "folder")
                 }
                 .disabled(model.uploadFolderURL == nil)
             }
 
-            ToolbarItem(id: "refresh-images", placement: .secondaryAction) {
+            ToolbarItem(placement: .secondaryAction) {
                 Button(action: model.refreshImages) {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
@@ -119,7 +119,7 @@ struct BulkIngestView: View {
                 ToolbarSpacer(.flexible)
             }
 
-            ToolbarItem(id: "ingest-images", placement: .primaryAction) {
+            ToolbarItem(placement: .primaryAction) {
                 Button(action: model.ingestImages) {
                     if model.isIngesting {
                         Label("Ingesting \(model.ingestProgress)/\(model.imageFiles.count)...", systemImage: "arrow.down.circle.fill")

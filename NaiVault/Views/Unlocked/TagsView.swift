@@ -26,6 +26,7 @@ struct TagsView: View {
     @State private var isTagListPresented = true
     @State private var isInspectorPresented = false
     @AppStorage("prefersFastMetadataPath") private var prefersFastMetadataPath = true
+    @State private var galleryFilters = GalleryFilters()
     
     var filteredCaptions: [NaiVaultCaption] {
         let captions: [NaiVaultCaption]
@@ -58,6 +59,10 @@ struct TagsView: View {
     private var selectedTagThumbnails: [NaiVaultThumbnail] {
         guard let selectedCaption else { return [] }
         return thumbnailsByCaptionID[selectedCaption.id] ?? []
+    }
+
+    private var filteredSelectedTagThumbnails: [NaiVaultThumbnail] {
+        galleryFilters.apply(to: selectedTagThumbnails)
     }
     
     var body: some View {
@@ -104,7 +109,10 @@ struct TagsView: View {
             TagDetailView(
                 store: store,
                 caption: selectedCaption,
-                thumbnails: selectedTagThumbnails,
+                thumbnails: filteredSelectedTagThumbnails,
+                unfilteredCount: selectedTagThumbnails.count,
+                filtersAreActive: galleryFilters.isActive,
+                onResetFilters: { galleryFilters.reset() },
                 isLoadingThumbnails: isLoadingThumbnails,
                 viewMode: viewMode,
                 onImageDeleted: {
@@ -188,6 +196,11 @@ struct TagsView: View {
                 Menu("Performance") {
                     Toggle("Fast Metadata Path", isOn: $prefersFastMetadataPath)
                 }
+            }
+
+            ToolbarItem(id: "filters-menu", placement: .secondaryAction) {
+                GalleryFilterMenu(filters: $galleryFilters, categories: store.categories)
+                    .disabled(selectedCaption == nil || selectedTagThumbnails.isEmpty)
             }
 
             ToolbarSpacer(.flexible)
@@ -355,6 +368,9 @@ private struct TagDetailView: View {
     let store: VaultStore
     let caption: NaiVaultCaption?
     let thumbnails: [NaiVaultThumbnail]
+    let unfilteredCount: Int
+    let filtersAreActive: Bool
+    let onResetFilters: () -> Void
     let isLoadingThumbnails: Bool
     let viewMode: TagsView.ViewMode
     let onImageDeleted: () -> Void
@@ -443,9 +459,15 @@ private struct TagDetailView: View {
             Text(caption.text)
                 .font(.title2.weight(.semibold))
                 .lineLimit(2)
-            Text("\(thumbnails.count) image\(thumbnails.count == 1 ? "" : "s")")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            if filtersAreActive {
+                Text("\(thumbnails.count) of \(unfilteredCount) image\(unfilteredCount == 1 ? "" : "s")")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("\(thumbnails.count) image\(thumbnails.count == 1 ? "" : "s")")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
@@ -461,12 +483,26 @@ private struct TagDetailView: View {
             ProgressView("Loading images...")
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else if thumbnails.isEmpty {
-            ContentUnavailableView(
-                "No images for this tag",
-                systemImage: "photo.on.rectangle.angled",
-                description: Text("Images linked to \"\(caption.text)\" will appear here.")
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            if filtersAreActive && unfilteredCount > 0 {
+                ContentUnavailableView(
+                    "No matches",
+                    systemImage: "line.3.horizontal.decrease.circle",
+                    description: Text("Your current filters hide all images for this tag.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .overlay(alignment: .topLeading) {
+                    Button("Reset Filters") { onResetFilters() }
+                        .buttonStyle(.borderedProminent)
+                        .padding(16)
+                }
+            } else {
+                ContentUnavailableView(
+                    "No images for this tag",
+                    systemImage: "photo.on.rectangle.angled",
+                    description: Text("Images linked to \"\(caption.text)\" will appear here.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
         } else if viewMode == .thumbnail {
             ThumbnailGridViewRepresentable(
                 thumbnails: thumbnails,

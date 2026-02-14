@@ -31,6 +31,7 @@ struct ImageGalleryView: View {
     @State private var isFullImageLoadInFlight = false
     @State private var isCopyOverlayVisible = false
     @State private var copyOverlayTask: Task<Void, Never>?
+    @State private var filters = GalleryFilters()
     private let runtimeCache = FullImageRuntimeCache.shared
     
     enum ViewMode: String, CaseIterable {
@@ -39,15 +40,19 @@ struct ImageGalleryView: View {
     }
     
     var body: some View {
+        let filteredThumbnails = filters.apply(to: thumbnails)
+
         VStack(spacing: 0) {
             if isLoadingThumbnails {
                 loadingStateView
             } else if thumbnails.isEmpty {
                 noImagesStateView
+            } else if filteredThumbnails.isEmpty {
+                noMatchesStateView
             } else {
                 if viewMode == .thumbnail {
                     ThumbnailGridViewRepresentable(
-                        thumbnails: thumbnails,
+                        thumbnails: filteredThumbnails,
                         categories: store.categories,
                         onThumbnailSelected: { thumbnail in
                             DispatchQueue.main.async {
@@ -66,10 +71,10 @@ struct ImageGalleryView: View {
                     )
                 } else {
                     GalleryViewRepresentable(
-                        thumbnails: thumbnails,
+                        thumbnails: filteredThumbnails,
                         categories: store.categories,
                         onThumbnailSelected: { imageID in
-                            if let matched = thumbnails.first(where: { $0.id == imageID }) {
+                            if let matched = filteredThumbnails.first(where: { $0.id == imageID }) {
                                 DispatchQueue.main.async {
                                     selectedThumbnail = matched
                                 }
@@ -116,6 +121,11 @@ struct ImageGalleryView: View {
                         Label("Inspector", systemImage: "sidebar.trailing")
                     }
                     .disabled(selectedThumbnail == nil)
+                }
+
+                ToolbarItem(id: "filters-menu", placement: .secondaryAction) {
+                    GalleryFilterMenu(filters: $filters, categories: store.categories)
+                        .disabled(thumbnails.isEmpty)
                 }
 
                 ToolbarItem(id: "performance-menu", placement: .secondaryAction) {
@@ -238,6 +248,49 @@ struct ImageGalleryView: View {
                 Text(categoryID == nil ? "Upload your first image to get started" : "No images in this category yet")
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private var noMatchesStateView: some View {
+        if #available(macOS 26, *) {
+            VStack(spacing: 18) {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+                    .font(.system(size: 56))
+                    .foregroundStyle(.secondary)
+
+                Text("No Matches")
+                    .font(.title2.bold())
+
+                Text("Your current filters hide all images.")
+                    .foregroundStyle(.secondary)
+
+                Button("Reset Filters") {
+                    filters.reset()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(40)
+            .glassEffect(.regular, in: .rect(cornerRadius: 24))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: 18) {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+                    .font(.system(size: 56))
+                    .foregroundStyle(.secondary)
+
+                Text("No Matches")
+                    .font(.title2.bold())
+
+                Text("Your current filters hide all images.")
+                    .foregroundStyle(.secondary)
+
+                Button("Reset Filters") {
+                    filters.reset()
+                }
+                .buttonStyle(.borderedProminent)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

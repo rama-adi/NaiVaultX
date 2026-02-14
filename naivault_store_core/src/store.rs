@@ -214,7 +214,10 @@ impl VaultStore {
             Some(id) => id.to_string(),
             None => Uuid::new_v4().to_string(),
         };
-        let created_at = unix_timestamp_now();
+        let created_at = input
+            .created_at
+            .filter(|v| *v > 0)
+            .unwrap_or_else(unix_timestamp_now);
 
         let base_caption = extract_base_caption(&parsed);
         let char_payload = extract_chara_payload(&parsed);
@@ -702,6 +705,7 @@ mod tests {
                 image_type: "png",
                 image_bytes: b"image",
                 thumbnail_bytes: b"thumb",
+                created_at: None,
             })
             .expect("insert image");
         assert_eq!(image_id, "img-1");
@@ -736,6 +740,7 @@ mod tests {
                 image_type: "png",
                 image_bytes: b"secure-image",
                 thumbnail_bytes: b"secure-thumb",
+                created_at: None,
             })
             .expect("insert image");
 
@@ -765,6 +770,7 @@ mod tests {
                 image_type: "png",
                 image_bytes: b"image",
                 thumbnail_bytes: b"thumb",
+                created_at: None,
             })
             .expect("insert image");
         let category_id = store.add_category("to-delete").expect("add category");
@@ -816,6 +822,7 @@ mod tests {
                 image_type: "png",
                 image_bytes: b"image-a",
                 thumbnail_bytes: b"thumb-a",
+                created_at: None,
             })
             .expect("insert image a");
         let image_b = store
@@ -825,6 +832,7 @@ mod tests {
                 image_type: "png",
                 image_bytes: b"image-b",
                 thumbnail_bytes: b"thumb-b",
+                created_at: None,
             })
             .expect("insert image b");
 
@@ -857,6 +865,7 @@ mod tests {
                 image_type: "png",
                 image_bytes: b"image",
                 thumbnail_bytes: b"thumb",
+                created_at: None,
             })
             .expect("insert image");
 
@@ -881,6 +890,7 @@ mod tests {
                 image_type: "png",
                 image_bytes: b"image",
                 thumbnail_bytes: b"thumb",
+                created_at: None,
             })
             .expect("insert image 1");
         store
@@ -890,6 +900,7 @@ mod tests {
                 image_type: "png",
                 image_bytes: b"image2",
                 thumbnail_bytes: b"thumb2",
+                created_at: None,
             })
             .expect("insert image 2");
 

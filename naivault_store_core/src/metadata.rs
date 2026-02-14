@@ -7,6 +7,8 @@ pub struct ImageInput<'a> {
     pub image_type: &'a str,
     pub image_bytes: &'a [u8],
     pub thumbnail_bytes: &'a [u8],
+    /// Unix timestamp seconds for the image creation date, if provided by the caller.
+    pub created_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

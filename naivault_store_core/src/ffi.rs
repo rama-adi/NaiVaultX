@@ -60,6 +60,7 @@ pub unsafe extern "C" fn naivault_store_insert_image(
     image_len: usize,
     thumbnail_bytes: *const u8,
     thumbnail_len: usize,
+    created_at: i64,
     error_out: *mut *mut c_char,
 ) -> *mut c_char {
     match insert_image(
@@ -71,6 +72,7 @@ pub unsafe extern "C" fn naivault_store_insert_image(
         image_len,
         thumbnail_bytes,
         thumbnail_len,
+        created_at,
     ) {
         Ok(image_id) => match CString::new(image_id) {
             Ok(c_string) => c_string.into_raw(),
@@ -312,6 +314,7 @@ fn insert_image(
     image_len: usize,
     thumbnail_bytes: *const u8,
     thumbnail_len: usize,
+    created_at: i64,
 ) -> Result<String, String> {
     let handle = handle_ref(handle)?;
     let metadata = required_cstr(metadata_json, "metadata_json")?;
@@ -332,6 +335,7 @@ fn insert_image(
             image_type: &image_type,
             image_bytes: image,
             thumbnail_bytes: thumbnail,
+            created_at: (created_at > 0).then_some(created_at),
         })
         .map_err(|e| e.to_string())
 }

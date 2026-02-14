@@ -4,6 +4,60 @@ import ImageIO
 import Foundation
 
 enum ImageImportSupport {
+    private static let exifDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        return f
+    }()
+
+    static func extractCreationTimestamp(from url: URL) -> Int64? {
+        // Prefer EXIF/TIFF timestamp if present, otherwise fall back to file system dates.
+        if let imageSource = CGImageSourceCreateWithURL(url as CFURL, nil),
+           let ts = extractCreationTimestamp(from: imageSource) {
+            return ts
+        }
+
+        // File creation date can be when the file was copied; modification date is a decent fallback.
+        do {
+            let values = try url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
+            let date = values.creationDate ?? values.contentModificationDate
+            return date.map { Int64($0.timeIntervalSince1970) }
+        } catch {
+            return nil
+        }
+    }
+
+    static func extractCreationTimestamp(from imageData: Data) -> Int64? {
+        guard let imageSource = CGImageSourceCreateWithData(imageData as CFData, nil) else {
+            return nil
+        }
+        return extractCreationTimestamp(from: imageSource)
+    }
+
+    private static func extractCreationTimestamp(from imageSource: CGImageSource) -> Int64? {
+        guard let props = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [String: Any] else {
+            return nil
+        }
+
+        // EXIF DateTimeOriginal
+        if let exif = props[kCGImagePropertyExifDictionary as String] as? [String: Any],
+           let s = exif[kCGImagePropertyExifDateTimeOriginal as String] as? String,
+           let d = exifDateFormatter.date(from: s) {
+            return Int64(d.timeIntervalSince1970)
+        }
+
+        // TIFF DateTime
+        if let tiff = props[kCGImagePropertyTIFFDictionary as String] as? [String: Any],
+           let s = tiff[kCGImagePropertyTIFFDateTime as String] as? String,
+           let d = exifDateFormatter.date(from: s) {
+            return Int64(d.timeIntervalSince1970)
+        }
+
+        return nil
+    }
+
     static func extractNovelAIMetadata(from url: URL) -> (NovelAICommentMetadata?, String?) {
         guard let imageSource = CGImageSourceCreateWithURL(url as CFURL, nil) else {
             return (nil, nil)

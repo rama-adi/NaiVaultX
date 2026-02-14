@@ -18,6 +18,7 @@ final class HomeViewModel {
         let imageData: Data
         let metadata: NovelAICommentMetadata?
         let metadataJSON: String?
+        let createdAt: Int64?
     }
 
     let store: VaultStore
@@ -98,7 +99,8 @@ final class HomeViewModel {
                     id: uuidGenerator(),
                     imageData: imageData,
                     metadata: metadata,
-                    metadataJSON: metadataJSON
+                    metadataJSON: metadataJSON,
+                    createdAt: ImageImportSupport.extractCreationTimestamp(from: url)
                 )
         } catch {
             print("ERROR: Failed to read image data: \(error.localizedDescription)")

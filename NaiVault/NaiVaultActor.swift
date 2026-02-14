@@ -20,6 +20,9 @@ public enum NaiVaultLockMode: Int32, Sendable {
 public struct NaiVaultImageInput: Sendable {
     /// Optional caller-provided image ID. If omitted, Rust generates one.
     public var imageID: String?
+    /// Optional creation timestamp (unix seconds) for the image.
+    /// If nil, the store will default to "now".
+    public var createdAt: Int64?
     /// The original metadata JSON (typically NovelAI comment JSON).
     public var metadataJSON: String
     /// The image type/format (for example `"png"`).
@@ -31,12 +34,14 @@ public struct NaiVaultImageInput: Sendable {
 
     public nonisolated init(
         imageID: String? = nil,
+        createdAt: Int64? = nil,
         metadataJSON: String,
         imageType: String = "png",
         imageData: Data,
         thumbnailData: Data
     ) {
         self.imageID = imageID
+        self.createdAt = createdAt
         self.metadataJSON = metadataJSON
         self.imageType = imageType
         self.imageData = imageData
@@ -267,6 +272,7 @@ public actor NaiVaultActor {
     /// - Returns: The inserted image ID.
     public func insertImage(_ input: NaiVaultImageInput) throws -> String {
         let handle = try requireHandle()
+        let createdAt = input.createdAt ?? 0
         return try input.metadataJSON.withCString { metadataPtr in
             try input.imageType.withCString { imageTypePtr in
                 try withOptionalCString(input.imageID) { imageIDPtr in
@@ -284,6 +290,7 @@ public actor NaiVaultActor {
                                     input.imageData.count,
                                     thumbnailBase,
                                     input.thumbnailData.count,
+                                    createdAt,
                                     errorOut
                                 )
                             }

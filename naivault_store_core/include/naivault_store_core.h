@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -32,6 +33,7 @@ char *naivault_store_insert_image(VaultHandle *handle,
                                   size_t image_len,
                                   const unsigned char *thumbnail_bytes,
                                   size_t thumbnail_len,
+                                  int64_t created_at,
                                   char **error_out);
 
 bool naivault_store_delete_image(VaultHandle *handle,

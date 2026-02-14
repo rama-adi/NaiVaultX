@@ -54,6 +54,7 @@ struct ImagePreviewSheet: View {
             }
 
             let input = NaiVaultImageInput(
+                createdAt: importData.createdAt,
                 metadataJSON: metadataJSON,
                 imageType: "png",
                 imageData: imageData,

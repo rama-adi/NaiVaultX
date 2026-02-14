@@ -9,6 +9,7 @@ final class BulkIngestViewModel {
         let id = UUID()
         let url: URL
         let name: String
+        let createdAt: Int64?
         var thumbnail: NSImage?
         var metadata: NovelAICommentMetadata?
         var metadataJSON: String?
@@ -86,6 +87,7 @@ final class BulkIngestViewModel {
                         ImageFile(
                             url: fileURL,
                             name: fileURL.lastPathComponent,
+                            createdAt: ImageImportSupport.extractCreationTimestamp(from: fileURL),
                             thumbnail: thumbnail,
                             metadata: metadata,
                             metadataJSON: metadataJSON
@@ -124,6 +126,7 @@ final class BulkIngestViewModel {
                     guard let metadataJSON = imageFile.metadataJSON else { continue }
 
                     let input = NaiVaultImageInput(
+                        createdAt: imageFile.createdAt,
                         metadataJSON: metadataJSON,
                         imageType: "png",
                         imageData: imageData,

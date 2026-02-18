@@ -1,6 +1,7 @@
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, params, params_from_iter};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
@@ -98,6 +99,9 @@ pub struct FullImageRecord {
     pub image_base64: String,
     pub created_at: i64,
 }
+
+const MAX_THUMBNAIL_PAGE_SIZE: usize = 1000;
+const IN_QUERY_CHUNK_SIZE: usize = 300;
 
 impl VaultStore {
     pub fn create(
@@ -330,7 +334,7 @@ impl VaultStore {
         limit: usize,
         offset: usize,
     ) -> Result<ThumbnailPage, StoreError> {
-        let limit = limit.clamp(1, 200);
+        let limit = limit.clamp(1, MAX_THUMBNAIL_PAGE_SIZE);
         let total_i64: i64 = self
             .conn
             .query_row("SELECT COUNT(*) FROM images", [], |row| row.get(0))?;
@@ -339,7 +343,7 @@ impl VaultStore {
         let mut stmt = self.conn.prepare(
             "SELECT id, base_caption, charas_caption, thumbnail, created_at
              FROM images
-             ORDER BY created_at DESC, rowid DESC
+             ORDER BY created_at DESC, id DESC
              LIMIT ?1 OFFSET ?2",
         )?;
         let rows = stmt.query_map(params![limit as i64, offset as i64], |row| {
@@ -357,36 +361,19 @@ impl VaultStore {
             ))
         })?;
 
-        let mut items = Vec::new();
+        let mut rows_out = Vec::new();
         for row in rows {
             let (id, base_encrypted, charas_encrypted, thumbnail_encrypted, created_at) = row?;
-            let base_caption = self.decrypt_string(&base_encrypted)?;
-            let charas_caption = self.decrypt_string(&charas_encrypted)?;
-            let thumbnail_base64 = encode_base64(&self.decrypt_bytes(&thumbnail_encrypted)?);
-            let captions = self.load_image_captions(&id)?;
-            let categories = self.load_image_categories(&id)?;
-            items.push(ThumbnailRecord {
+            rows_out.push((
                 id,
-                base_caption,
-                charas_caption,
-                thumbnail_base64,
+                base_encrypted,
+                charas_encrypted,
+                thumbnail_encrypted,
                 created_at,
-                captions,
-                categories,
-            });
+            ));
         }
 
-        let next_offset = if offset + items.len() < total {
-            Some(offset + items.len())
-        } else {
-            None
-        };
-
-        Ok(ThumbnailPage {
-            items,
-            total,
-            next_offset,
-        })
+        self.build_thumbnail_page(rows_out, total, offset)
     }
 
     pub fn load_thumbnails_by_category_id(
@@ -395,12 +382,11 @@ impl VaultStore {
         limit: usize,
         offset: usize,
     ) -> Result<ThumbnailPage, StoreError> {
-        let limit = limit.clamp(1, 200);
+        let limit = limit.clamp(1, MAX_THUMBNAIL_PAGE_SIZE);
         let total_i64: i64 = self.conn.query_row(
-            "SELECT COUNT(DISTINCT i.id)
-             FROM images i
-             INNER JOIN category_images ci ON ci.image_id = i.id
-             WHERE ci.category_id = ?1",
+            "SELECT COUNT(*)
+             FROM category_images
+             WHERE category_id = ?1",
             params![category_id],
             |row| row.get(0),
         )?;
@@ -411,7 +397,7 @@ impl VaultStore {
              FROM images i
              INNER JOIN category_images ci ON ci.image_id = i.id
              WHERE ci.category_id = ?1
-             ORDER BY i.created_at DESC, i.rowid DESC
+             ORDER BY i.created_at DESC, i.id DESC
              LIMIT ?2 OFFSET ?3",
         )?;
         let rows = stmt.query_map(params![category_id, limit as i64, offset as i64], |row| {
@@ -429,36 +415,19 @@ impl VaultStore {
             ))
         })?;
 
-        let mut items = Vec::new();
+        let mut rows_out = Vec::new();
         for row in rows {
             let (id, base_encrypted, charas_encrypted, thumbnail_encrypted, created_at) = row?;
-            let base_caption = self.decrypt_string(&base_encrypted)?;
-            let charas_caption = self.decrypt_string(&charas_encrypted)?;
-            let thumbnail_base64 = encode_base64(&self.decrypt_bytes(&thumbnail_encrypted)?);
-            let captions = self.load_image_captions(&id)?;
-            let categories = self.load_image_categories(&id)?;
-            items.push(ThumbnailRecord {
+            rows_out.push((
                 id,
-                base_caption,
-                charas_caption,
-                thumbnail_base64,
+                base_encrypted,
+                charas_encrypted,
+                thumbnail_encrypted,
                 created_at,
-                captions,
-                categories,
-            });
+            ));
         }
 
-        let next_offset = if offset + items.len() < total {
-            Some(offset + items.len())
-        } else {
-            None
-        };
-
-        Ok(ThumbnailPage {
-            items,
-            total,
-            next_offset,
-        })
+        self.build_thumbnail_page(rows_out, total, offset)
     }
 
     pub fn load_categories(&self) -> Result<Vec<CategoryRecord>, StoreError> {
@@ -536,60 +505,146 @@ impl VaultStore {
         self.decrypt_string(&encrypted)
     }
 
-    fn load_image_captions(&self, image_id: &str) -> Result<Vec<CaptionRecord>, StoreError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT DISTINCT c.id, c.text, c.type, c.created_at
-             FROM captions c
-             INNER JOIN image_captions ic ON ic.caption_id = c.id
-             WHERE ic.image_id = ?1
-             ORDER BY c.type ASC, c.created_at DESC, c.rowid DESC",
-        )?;
-        let rows = stmt.query_map(params![image_id], |row| {
-            let id: String = row.get(0)?;
-            let encrypted_text: Vec<u8> = row.get(1)?;
-            let caption_type: String = row.get(2)?;
-            let created_at: i64 = row.get(3)?;
-            Ok((id, encrypted_text, caption_type, created_at))
-        })?;
+    fn build_thumbnail_page(
+        &self,
+        rows: Vec<(String, Vec<u8>, Vec<u8>, Vec<u8>, i64)>,
+        total: usize,
+        offset: usize,
+    ) -> Result<ThumbnailPage, StoreError> {
+        let image_ids = rows
+            .iter()
+            .map(|(id, _, _, _, _)| id.clone())
+            .collect::<Vec<_>>();
+        let mut captions_by_image = self.load_captions_for_images(&image_ids)?;
+        let mut categories_by_image = self.load_categories_for_images(&image_ids)?;
 
-        let mut out = Vec::new();
-        for row in rows {
-            let (id, encrypted_text, caption_type, created_at) = row?;
-            out.push(CaptionRecord {
+        let mut items = Vec::with_capacity(rows.len());
+        for (id, base_encrypted, charas_encrypted, thumbnail_encrypted, created_at) in rows {
+            let base_caption = self.decrypt_string(&base_encrypted)?;
+            let charas_caption = self.decrypt_string(&charas_encrypted)?;
+            let thumbnail_base64 = encode_base64(&self.decrypt_bytes(&thumbnail_encrypted)?);
+            let captions = captions_by_image.remove(&id).unwrap_or_default();
+            let categories = categories_by_image.remove(&id).unwrap_or_default();
+            items.push(ThumbnailRecord {
                 id,
-                text: self.decrypt_string(&encrypted_text)?,
-                caption_type,
+                base_caption,
+                charas_caption,
+                thumbnail_base64,
                 created_at,
+                captions,
+                categories,
             });
         }
-        Ok(out)
+
+        let next_offset = if offset + items.len() < total {
+            Some(offset + items.len())
+        } else {
+            None
+        };
+
+        Ok(ThumbnailPage {
+            items,
+            total,
+            next_offset,
+        })
     }
 
-    fn load_image_categories(&self, image_id: &str) -> Result<Vec<CategoryRecord>, StoreError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT DISTINCT cat.id, cat.title, cat.created_at
-             FROM categories cat
-             INNER JOIN category_images ci ON ci.category_id = cat.id
-             WHERE ci.image_id = ?1
-             ORDER BY cat.created_at DESC, cat.rowid DESC",
-        )?;
-        let rows = stmt.query_map(params![image_id], |row| {
-            let id: String = row.get(0)?;
-            let encrypted_title: Vec<u8> = row.get(1)?;
-            let created_at: i64 = row.get(2)?;
-            Ok((id, encrypted_title, created_at))
-        })?;
-
-        let mut out = Vec::new();
-        for row in rows {
-            let (id, encrypted_title, created_at) = row?;
-            out.push(CategoryRecord {
-                id,
-                title: self.decrypt_string(&encrypted_title)?,
-                created_at,
-            });
+    fn load_captions_for_images(
+        &self,
+        image_ids: &[String],
+    ) -> Result<HashMap<String, Vec<CaptionRecord>>, StoreError> {
+        let mut grouped: HashMap<String, Vec<CaptionRecord>> = HashMap::new();
+        if image_ids.is_empty() {
+            return Ok(grouped);
         }
-        Ok(out)
+
+        let mut text_cache: HashMap<String, String> = HashMap::new();
+        for chunk in image_ids.chunks(IN_QUERY_CHUNK_SIZE) {
+            let placeholders = std::iter::repeat("?")
+                .take(chunk.len())
+                .collect::<Vec<_>>()
+                .join(",");
+            let sql = format!(
+                "SELECT DISTINCT ic.image_id, c.id, c.text, c.type, c.created_at
+                 FROM image_captions ic
+                 INNER JOIN captions c ON c.id = ic.caption_id
+                 WHERE ic.image_id IN ({placeholders})
+                 ORDER BY ic.image_id ASC, c.type ASC, c.created_at DESC, c.rowid DESC"
+            );
+            let mut stmt = self.conn.prepare(&sql)?;
+            let mut rows = stmt.query(params_from_iter(chunk.iter().map(|id| id.as_str())))?;
+            while let Some(row) = rows.next()? {
+                let image_id: String = row.get(0)?;
+                let caption_id: String = row.get(1)?;
+                let encrypted_text: Vec<u8> = row.get(2)?;
+                let caption_type: String = row.get(3)?;
+                let created_at: i64 = row.get(4)?;
+                let text = match text_cache.get(&caption_id) {
+                    Some(existing) => existing.clone(),
+                    None => {
+                        let decrypted = self.decrypt_string(&encrypted_text)?;
+                        text_cache.insert(caption_id.clone(), decrypted.clone());
+                        decrypted
+                    }
+                };
+                grouped.entry(image_id).or_default().push(CaptionRecord {
+                    id: caption_id,
+                    text,
+                    caption_type,
+                    created_at,
+                });
+            }
+        }
+
+        Ok(grouped)
+    }
+
+    fn load_categories_for_images(
+        &self,
+        image_ids: &[String],
+    ) -> Result<HashMap<String, Vec<CategoryRecord>>, StoreError> {
+        let mut grouped: HashMap<String, Vec<CategoryRecord>> = HashMap::new();
+        if image_ids.is_empty() {
+            return Ok(grouped);
+        }
+
+        let mut title_cache: HashMap<String, String> = HashMap::new();
+        for chunk in image_ids.chunks(IN_QUERY_CHUNK_SIZE) {
+            let placeholders = std::iter::repeat("?")
+                .take(chunk.len())
+                .collect::<Vec<_>>()
+                .join(",");
+            let sql = format!(
+                "SELECT ci.image_id, cat.id, cat.title, cat.created_at
+                 FROM category_images ci
+                 INNER JOIN categories cat ON cat.id = ci.category_id
+                 WHERE ci.image_id IN ({placeholders})
+                 ORDER BY ci.image_id ASC, cat.created_at DESC, cat.rowid DESC"
+            );
+            let mut stmt = self.conn.prepare(&sql)?;
+            let mut rows = stmt.query(params_from_iter(chunk.iter().map(|id| id.as_str())))?;
+            while let Some(row) = rows.next()? {
+                let image_id: String = row.get(0)?;
+                let category_id: String = row.get(1)?;
+                let encrypted_title: Vec<u8> = row.get(2)?;
+                let created_at: i64 = row.get(3)?;
+                let title = match title_cache.get(&category_id) {
+                    Some(existing) => existing.clone(),
+                    None => {
+                        let decrypted = self.decrypt_string(&encrypted_title)?;
+                        title_cache.insert(category_id.clone(), decrypted.clone());
+                        decrypted
+                    }
+                };
+                grouped.entry(image_id).or_default().push(CategoryRecord {
+                    id: category_id,
+                    title,
+                    created_at,
+                });
+            }
+        }
+
+        Ok(grouped)
     }
 
     fn find_or_create_caption(&self, text: &str, caption_type: &str) -> Result<String, StoreError> {

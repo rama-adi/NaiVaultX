@@ -56,8 +56,10 @@ pub fn initialize_schema(conn: &Connection) -> Result<(), StoreError> {
     conn.execute_batch(
         "
         CREATE INDEX IF NOT EXISTS idx_images_created_at ON images(created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_images_created_at_id ON images(created_at DESC, id DESC);
         CREATE INDEX IF NOT EXISTS idx_captions_created_at ON captions(created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_categories_created_at ON categories(created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_category_images_category_id_image_id ON category_images(category_id, image_id);
         ",
     )?;
     Ok(())

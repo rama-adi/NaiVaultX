@@ -12,7 +12,8 @@ import Foundation
 /// Supports keyboard navigation with arrow keys.
 class GalleryView: NSView {
     // MARK: - Properties
-    
+    private let maxThumbnailButtons = 220
+
     private let mainImageView: NSImageView
     private let mainScrollView: NSScrollView
     private let thumbnailScrollView: NSScrollView
@@ -21,6 +22,7 @@ class GalleryView: NSView {
     
     private var thumbnails: [NaiVaultThumbnail] = []
     private var thumbnailButtons: [ThumbnailButton] = []
+    private var visibleThumbnailRange: Range<Int> = 0..<0
     private var currentIndex: Int = 0
     private var loadedImageID: String?
     private var keyEventMonitor: Any?
@@ -248,26 +250,29 @@ class GalleryView: NSView {
 
         guard thumbnailsChanged else {
             // IDs are stable but metadata (like assigned categories) may have changed.
-            for (index, button) in thumbnailButtons.enumerated() where newOrdered.indices.contains(index) {
-                button.assignedCategoryIDs = Set(newOrdered[index].categories.map(\.id))
+            for button in thumbnailButtons where newOrdered.indices.contains(button.index) {
+                button.assignedCategoryIDs = Set(newOrdered[button.index].categories.map(\.id))
             }
             rebuildContextMenus()
             return
         }
-        
-        rebuildThumbnailStrip()
 
         // Preserve selection across resort/filter changes when possible.
         if let previouslySelectedID,
            let newIndex = thumbnails.firstIndex(where: { $0.id == previouslySelectedID }) {
-            selectThumbnail(at: newIndex)
+            currentIndex = newIndex
         } else if !thumbnails.isEmpty && loadedImageID == nil {
             // Only auto-select first thumbnail on initial load
-            selectThumbnail(at: 0)
+            currentIndex = 0
         } else if thumbnails.isEmpty {
             currentIndex = 0
         } else {
             currentIndex = min(currentIndex, thumbnails.count - 1)
+        }
+
+        rebuildThumbnailStrip(centeredAt: currentIndex)
+        if thumbnails.indices.contains(currentIndex) {
+            selectThumbnail(at: currentIndex)
         }
     }
     
@@ -291,13 +296,16 @@ class GalleryView: NSView {
         loadingIndicator.startAnimation(nil)
     }
     
-    private func rebuildThumbnailStrip() {
+    private func rebuildThumbnailStrip(centeredAt centerIndex: Int) {
+        visibleThumbnailRange = thumbnailDisplayRange(centeredAt: centerIndex)
+
         // Remove old buttons
         thumbnailStackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
         thumbnailButtons.removeAll()
         
         // Create new buttons
-        for (index, thumbnail) in thumbnails.enumerated() {
+        for index in visibleThumbnailRange {
+            let thumbnail = thumbnails[index]
             let button = ThumbnailButton(thumbnail: thumbnail, index: index)
             button.target = self
             button.action = #selector(thumbnailClicked(_:))
@@ -329,6 +337,23 @@ class GalleryView: NSView {
             thumbnailButtons.append(button)
         }
     }
+
+    private func thumbnailDisplayRange(centeredAt index: Int) -> Range<Int> {
+        guard !thumbnails.isEmpty else { return 0..<0 }
+        guard thumbnails.count > maxThumbnailButtons else {
+            return 0..<thumbnails.count
+        }
+
+        let clampedIndex = min(max(0, index), thumbnails.count - 1)
+        let halfWindow = maxThumbnailButtons / 2
+        var start = max(0, clampedIndex - halfWindow)
+        var end = start + maxThumbnailButtons
+        if end > thumbnails.count {
+            end = thumbnails.count
+            start = end - maxThumbnailButtons
+        }
+        return start..<end
+    }
     
     @objc private func thumbnailClicked(_ sender: ThumbnailButton) {
         selectThumbnail(at: sender.index)
@@ -336,16 +361,20 @@ class GalleryView: NSView {
     
     private func selectThumbnail(at index: Int) {
         guard index >= 0 && index < thumbnails.count else { return }
+
+        if !visibleThumbnailRange.contains(index) {
+            rebuildThumbnailStrip(centeredAt: index)
+        }
         
         currentIndex = index
         
         // Update button selection states
-        for (i, button) in thumbnailButtons.enumerated() {
-            button.isSelected = (i == index)
+        for button in thumbnailButtons {
+            button.isSelected = (button.index == index)
         }
         
         // Scroll to selected thumbnail
-        if let selectedButton = thumbnailButtons[safe: index] {
+        if let selectedButton = thumbnailButtons.first(where: { $0.index == index }) {
             thumbnailScrollView.contentView.scrollToVisible(selectedButton.frame)
         }
         
@@ -409,6 +438,13 @@ class GalleryView: NSView {
 // MARK: - Thumbnail Button
 
 private class ThumbnailButton: NSButton {
+    private static let decodedThumbnailCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 1500
+        cache.totalCostLimit = 96 * 1024 * 1024
+        return cache
+    }()
+
     let index: Int
     private let thumbnailImageView: NSImageView
     var onCopyRequested: (() -> Void)?
@@ -479,8 +515,15 @@ private class ThumbnailButton: NSButton {
         thumbnailImageView.imageScaling = .scaleProportionallyUpOrDown
         thumbnailImageView.translatesAutoresizingMaskIntoConstraints = false
         
-        if let nsImage = NSImage(data: thumbnail.thumbnailData) {
+        if let cachedImage = Self.decodedThumbnailCache.object(forKey: thumbnail.id as NSString) {
+            thumbnailImageView.image = cachedImage
+        } else if let nsImage = NSImage(data: thumbnail.thumbnailData) {
             thumbnailImageView.image = nsImage
+            Self.decodedThumbnailCache.setObject(
+                nsImage,
+                forKey: thumbnail.id as NSString,
+                cost: max(1, thumbnail.thumbnailData.count)
+            )
         }
         
         addSubview(thumbnailImageView)

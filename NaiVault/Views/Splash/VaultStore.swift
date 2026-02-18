@@ -321,6 +321,10 @@ final class VaultStore {
         return try await session.loadFullImage(id)
     }
 
+    func setAllThumbnailsCache(_ thumbnails: [NaiVaultThumbnail]) {
+        allThumbnailsCache = thumbnails
+    }
+
     private func invalidateThumbnailCache() {
         allThumbnailsCache = nil
     }

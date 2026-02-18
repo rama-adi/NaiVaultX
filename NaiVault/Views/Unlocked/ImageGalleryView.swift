@@ -332,29 +332,75 @@ struct ImageGalleryView: View {
             }
         }
 
+        let targetCategoryID = categoryID
         Task {
             await MainActor.run {
                 isLoadingThumbnails = thumbnails.isEmpty
             }
             
             do {
-                let items: [NaiVaultThumbnail]
-
-                // Use category-specific API if categoryID is provided.
-                if let categoryID = categoryID {
-                    items = try await store.loadAllThumbnailsByCategoryID(categoryID, forceRefresh: forceRefresh)
-                    print("✓ Loaded \(items.count) thumbnails for category \(categoryID)")
-                } else {
-                    items = try await store.loadAllThumbnails(forceRefresh: forceRefresh)
-                    print("✓ Loaded \(items.count) thumbnails")
-                }
-                
-                await MainActor.run {
-                    self.thumbnails = items
-                    if let currentSelectionID = selectedThumbnail?.id {
-                        selectedThumbnail = items.first(where: { $0.id == currentSelectionID })
+                if !forceRefresh, let cached = await MainActor.run(body: { store.cachedThumbnails(categoryID: targetCategoryID) }) {
+                    await MainActor.run {
+                        thumbnails = cached
+                        if let currentSelectionID = selectedThumbnail?.id {
+                            selectedThumbnail = cached.first(where: { $0.id == currentSelectionID })
+                        }
+                        isLoadingThumbnails = false
                     }
-                    isLoadingThumbnails = false
+                    return
+                }
+
+                let pageSize = 300
+                var allItems: [NaiVaultThumbnail] = []
+                var visibleItems: [NaiVaultThumbnail] = []
+                var offset = 0
+                var total = Int.max
+                var hasRenderedInitialPage = false
+
+                while offset < total {
+                    let page = try await store.loadThumbnails(limit: pageSize, offset: offset)
+                    total = page.total
+                    if page.items.isEmpty { break }
+
+                    allItems.append(contentsOf: page.items)
+                    if let targetCategoryID {
+                        let matched = page.items.filter { thumbnail in
+                            thumbnail.categories.contains(where: { $0.id == targetCategoryID })
+                        }
+                        visibleItems.append(contentsOf: matched)
+                    } else {
+                        visibleItems = allItems
+                    }
+
+                    offset += page.items.count
+
+                    if !hasRenderedInitialPage || offset >= total {
+                        let snapshot = visibleItems
+                        await MainActor.run {
+                            self.thumbnails = snapshot
+                            if let currentSelectionID = selectedThumbnail?.id {
+                                selectedThumbnail = snapshot.first(where: { $0.id == currentSelectionID })
+                            }
+                            isLoadingThumbnails = false
+                        }
+                        hasRenderedInitialPage = true
+                    }
+                }
+
+                await MainActor.run {
+                    store.setAllThumbnailsCache(allItems)
+                    if !hasRenderedInitialPage {
+                        self.thumbnails = visibleItems
+                        if let currentSelectionID = selectedThumbnail?.id {
+                            selectedThumbnail = visibleItems.first(where: { $0.id == currentSelectionID })
+                        }
+                        isLoadingThumbnails = false
+                    }
+                }
+                if let targetCategoryID {
+                    print("✓ Loaded \(visibleItems.count) thumbnails for category \(targetCategoryID)")
+                } else {
+                    print("✓ Loaded \(visibleItems.count) thumbnails")
                 }
             } catch {
                 await MainActor.run {

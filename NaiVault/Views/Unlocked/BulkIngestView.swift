@@ -40,7 +40,8 @@ struct BulkIngestView: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 Label("A temporary folder will be created", systemImage: "folder.badge.plus")
-                Label("Add PNG images to the folder", systemImage: "photo.badge.plus")
+                Label("Add images or folders to the upload folder", systemImage: "photo.badge.plus")
+                Label("Subfolders are scanned recursively", systemImage: "folder.badge.gearshape")
                 Label("Refresh to load images", systemImage: "arrow.clockwise")
                 Label("Select categories and ingest", systemImage: "square.and.arrow.down")
             }
@@ -92,7 +93,7 @@ struct BulkIngestView: View {
                         .foregroundStyle(.secondary)
                     Text("No Images Found")
                         .font(.title3.bold())
-                    Text("Add PNG images to the upload folder and refresh.")
+                    Text("Add images (including subfolders) to the upload folder and refresh.")
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -134,19 +135,35 @@ struct BulkIngestView: View {
 
     private func categorySelectionBar(model: BulkIngestViewModel) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Categories")
-                .font(.headline)
+            HStack {
+                Text("Categories")
+                    .font(.headline)
+                Text("\(model.selectedCategories.count)/\(model.store.categories.count) selected")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Select All", action: model.selectAllCategories)
+                    .buttonStyle(.link)
+                Button("Clear", action: model.clearSelectedCategories)
+                    .buttonStyle(.link)
+                    .disabled(model.selectedCategories.isEmpty)
+            }
 
-            FlowLayout(spacing: 8) {
-                ForEach(model.store.categories, id: \.id) { category in
-                    CategoryChip(
-                        title: category.title,
-                        isSelected: model.selectedCategories.contains(category.id)
-                    ) {
-                        model.toggleCategory(category.id)
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 8)], alignment: .leading, spacing: 8) {
+                    ForEach(model.store.categories.sorted(by: { $0.title.localizedStandardCompare($1.title) == .orderedAscending }), id: \.id) { category in
+                        CategoryChip(
+                            title: category.title,
+                            isSelected: model.selectedCategories.contains(category.id)
+                        ) {
+                            model.toggleCategory(category.id)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(maxHeight: 150)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

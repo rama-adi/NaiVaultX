@@ -67,41 +67,52 @@ final class BulkIngestViewModel {
         imageFiles = []
 
         Task {
-            do {
-                let contents = try FileManager.default.contentsOfDirectory(
-                    at: folderURL,
-                    includingPropertiesForKeys: nil
-                )
+            let fileURLs = recursiveImageURLs(in: folderURL)
 
-                let pngFiles = contents
-                    .filter { $0.pathExtension.lowercased() == "png" }
-                    .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            var loadedFiles: [ImageFile] = []
+            for fileURL in fileURLs {
+                let (metadata, metadataJSON) = ImageImportSupport.extractNovelAIMetadata(from: fileURL)
+                let imageData = try? Data(contentsOf: fileURL)
+                let thumbnail = imageData.flatMap { ImageImportSupport.generateNSImageThumbnail(from: $0) }
+                let displayName = fileURL.path.replacingOccurrences(of: folderURL.path + "/", with: "")
 
-                var loadedFiles: [ImageFile] = []
-                for fileURL in pngFiles {
-                    let (metadata, metadataJSON) = ImageImportSupport.extractNovelAIMetadata(from: fileURL)
-                    let imageData = try? Data(contentsOf: fileURL)
-                    let thumbnail = imageData.flatMap { ImageImportSupport.generateNSImageThumbnail(from: $0) }
-
-                    loadedFiles.append(
-                        ImageFile(
-                            url: fileURL,
-                            name: fileURL.lastPathComponent,
-                            createdAt: ImageImportSupport.extractCreationTimestamp(from: fileURL),
-                            thumbnail: thumbnail,
-                            metadata: metadata,
-                            metadataJSON: metadataJSON
-                        )
+                loadedFiles.append(
+                    ImageFile(
+                        url: fileURL,
+                        name: displayName,
+                        createdAt: ImageImportSupport.extractCreationTimestamp(from: fileURL),
+                        thumbnail: thumbnail,
+                        metadata: metadata,
+                        metadataJSON: metadataJSON
                     )
-                }
-
-                imageFiles = loadedFiles
-                isLoading = false
-            } catch {
-                isLoading = false
-                print("ERROR: Failed to load images: \(error.localizedDescription)")
+                )
             }
+
+            imageFiles = loadedFiles
+            isLoading = false
         }
+    }
+
+    private func recursiveImageURLs(in folderURL: URL) -> [URL] {
+        let allowedExtensions: Set<String> = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "tiff", "heic", "heif"]
+        let resourceKeys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey]
+        guard let enumerator = FileManager.default.enumerator(
+            at: folderURL,
+            includingPropertiesForKeys: resourceKeys,
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+
+        var files: [URL] = []
+        for case let fileURL as URL in enumerator {
+            let values = try? fileURL.resourceValues(forKeys: Set(resourceKeys))
+            guard values?.isRegularFile == true else { continue }
+            guard allowedExtensions.contains(fileURL.pathExtension.lowercased()) else { continue }
+            files.append(fileURL)
+        }
+
+        return files.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 
     func ingestImages() {
@@ -175,5 +186,13 @@ final class BulkIngestViewModel {
         } else {
             selectedCategories.insert(categoryID)
         }
+    }
+
+    func selectAllCategories() {
+        selectedCategories = Set(store.categories.map(\.id))
+    }
+
+    func clearSelectedCategories() {
+        selectedCategories.removeAll()
     }
 }

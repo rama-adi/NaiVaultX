@@ -496,6 +496,20 @@ impl VaultStore {
             created_at,
         })
     }
+
+    pub fn load_full_image_bytes(
+        &self,
+        image_id: &str,
+    ) -> Result<(String, Vec<u8>, i64), StoreError> {
+        let (image_type, encrypted_image, created_at): (String, Vec<u8>, i64) = self.conn.query_row(
+            "SELECT type, image, created_at FROM images WHERE id = ?1",
+            params![image_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        let image_data = self.decrypt_bytes(&encrypted_image)?;
+        Ok((image_type, image_data, created_at))
+    }
+
     pub fn decrypt_caption_text(&self, caption_id: &str) -> Result<String, StoreError> {
         let encrypted: Vec<u8> = self.conn.query_row(
             "SELECT text FROM captions WHERE id = ?1",

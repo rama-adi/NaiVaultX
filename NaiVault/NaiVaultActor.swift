@@ -177,6 +177,13 @@ public struct NaiVaultFullImage: Sendable {
         case imageBase64 = "image_base64"
         case createdAt = "created_at"
     }
+
+    public nonisolated init(id: String, imageType: String, imageData: Data, createdAt: Int64) {
+        self.id = id
+        self.imageType = imageType
+        self.imageData = imageData
+        self.createdAt = createdAt
+    }
 }
 
 extension NaiVaultFullImage: Decodable {
@@ -454,12 +461,57 @@ public actor NaiVaultActor {
     /// - Parameter id: Image ID.
     /// - Returns: Decrypted full-size image payload.
     public func loadFullImage(id: String) throws -> NaiVaultFullImage {
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw NaiVaultActorError.invalidArgument("image id must not be empty")
+        }
+
         let handle = try requireHandle()
-        return try id.withCString { imageIDPtr in
-            let json = try Self.callStoreString { errorOut in
-                naivault_store_load_full_image(handle, imageIDPtr, errorOut)
+        return try trimmed.withCString { imageIDPtr in
+            var errorPtr: UnsafeMutablePointer<CChar>?
+            var imageTypePtr: UnsafeMutablePointer<CChar>?
+            var imageBytesPtr: UnsafeMutablePointer<UInt8>?
+            var imageLen: Int = 0
+            var createdAt: Int64 = 0
+
+            let ok = naivault_store_load_full_image_bytes(
+                handle,
+                imageIDPtr,
+                &imageTypePtr,
+                &imageBytesPtr,
+                &imageLen,
+                &createdAt,
+                &errorPtr
+            )
+
+            if errorPtr != nil {
+                throw Self.mapErrorPointer(errorPtr)
             }
-            return try Self.decodeJSON(json, as: NaiVaultFullImage.self)
+            guard ok else {
+                throw NaiVaultActorError.store("store operation failed")
+            }
+            guard let imageTypePtr else {
+                throw NaiVaultActorError.invalidPayload("missing image_type")
+            }
+            defer { naivault_string_free(imageTypePtr) }
+            guard let imageType = String(validatingUTF8: imageTypePtr) else {
+                throw NaiVaultActorError.invalidReturnedString
+            }
+
+            let imageData: Data
+            if let imageBytesPtr, imageLen > 0 {
+                imageData = Data(bytes: imageBytesPtr, count: imageLen)
+                naivault_bytes_free(imageBytesPtr, imageLen)
+            } else {
+                imageData = Data()
+            }
+
+            return NaiVaultFullImage(
+                id: trimmed,
+                imageType: imageType,
+                imageData: imageData,
+                createdAt: createdAt
+            )
         }
     }
 

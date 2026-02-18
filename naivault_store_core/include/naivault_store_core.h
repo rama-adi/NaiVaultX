@@ -72,8 +72,17 @@ char *naivault_store_load_full_image(VaultHandle *handle,
                                      const char *image_id,
                                      char **error_out);
 
+bool naivault_store_load_full_image_bytes(VaultHandle *handle,
+                                          const char *image_id,
+                                          char **image_type_out,
+                                          unsigned char **image_bytes_out,
+                                          size_t *image_len_out,
+                                          int64_t *created_at_out,
+                                          char **error_out);
+
 void naivault_store_close(VaultHandle *handle);
 void naivault_string_free(char *value);
+void naivault_bytes_free(unsigned char *value, size_t len);
 
 #ifdef __cplusplus
 }

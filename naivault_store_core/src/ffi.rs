@@ -262,6 +262,53 @@ pub unsafe extern "C" fn naivault_store_load_full_image(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn naivault_store_load_full_image_bytes(
+    handle: *mut VaultHandle,
+    image_id: *const c_char,
+    image_type_out: *mut *mut c_char,
+    image_bytes_out: *mut *mut u8,
+    image_len_out: *mut usize,
+    created_at_out: *mut i64,
+    error_out: *mut *mut c_char,
+) -> bool {
+    if image_type_out.is_null()
+        || image_bytes_out.is_null()
+        || image_len_out.is_null()
+        || created_at_out.is_null()
+    {
+        write_error(error_out, "null output pointer");
+        return false;
+    }
+
+    match load_full_image_bytes(handle, image_id) {
+        Ok((image_type, mut image_bytes, created_at)) => {
+            let image_type_c = match CString::new(image_type) {
+                Ok(v) => v,
+                Err(_) => {
+                    write_error(error_out, "failed to encode image type");
+                    return false;
+                }
+            };
+            let image_len = image_bytes.len();
+            let image_ptr = image_bytes.as_mut_ptr();
+            std::mem::forget(image_bytes);
+
+            unsafe {
+                *image_type_out = image_type_c.into_raw();
+                *image_bytes_out = image_ptr;
+                *image_len_out = image_len;
+                *created_at_out = created_at;
+            }
+            true
+        }
+        Err(message) => {
+            write_error(error_out, &message);
+            false
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn naivault_store_close(handle: *mut VaultHandle) {
     if handle.is_null() {
         return;
@@ -278,6 +325,16 @@ pub unsafe extern "C" fn naivault_string_free(value: *mut c_char) {
     }
     unsafe {
         drop(CString::from_raw(value));
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn naivault_bytes_free(value: *mut u8, len: usize) {
+    if value.is_null() {
+        return;
+    }
+    unsafe {
+        drop(Vec::from_raw_parts(value, len, len));
     }
 }
 
@@ -454,6 +511,21 @@ fn load_full_image(handle: *mut VaultHandle, image_id: *const c_char) -> Result<
         .load_full_image(&image_id)
         .map_err(|e| e.to_string())?;
     serde_json::to_string(&payload).map_err(|e| format!("serialize full image failed: {e}"))
+}
+
+fn load_full_image_bytes(
+    handle: *mut VaultHandle,
+    image_id: *const c_char,
+) -> Result<(String, Vec<u8>, i64), String> {
+    let handle = handle_ref(handle)?;
+    let image_id = required_cstr(image_id, "image_id")?;
+    let guard = handle
+        .inner
+        .lock()
+        .map_err(|_| String::from("vault mutex poisoned"))?;
+    guard
+        .load_full_image_bytes(&image_id)
+        .map_err(|e| e.to_string())
 }
 
 fn parse_lock_mode(raw: c_int) -> Result<LockMode, String> {

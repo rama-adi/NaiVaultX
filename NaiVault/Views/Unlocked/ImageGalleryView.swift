@@ -29,6 +29,8 @@ struct ImageGalleryView: View {
     @State private var debouncedLoadTask: Task<Void, Never>?
     @State private var pendingFullImageID: String?
     @State private var isFullImageLoadInFlight = false
+    @State private var prefetchTask: Task<Void, Never>?
+    @State private var visibleImageIDs: [String] = []
     @State private var isCopyOverlayVisible = false
     @State private var copyOverlayTask: Task<Void, Never>?
     @State private var filters = GalleryFilters()
@@ -118,6 +120,7 @@ struct ImageGalleryView: View {
                             if let matched = filteredThumbnails.first(where: { $0.id == imageID }) {
                                 DispatchQueue.main.async {
                                     selectedThumbnail = matched
+                                    scheduleFullImagePrefetch(around: imageID)
                                 }
                             }
                         },
@@ -153,6 +156,7 @@ struct ImageGalleryView: View {
             )
         }
         .onAppear {
+            visibleImageIDs = filteredThumbnails.map(\.id)
             if store.isVaultOpen {
                 if store.categories.isEmpty {
                     store.loadCategories()
@@ -175,6 +179,9 @@ struct ImageGalleryView: View {
             guard store.isVaultOpen else { return }
             loadThumbnails()
         }
+        .onChange(of: filteredThumbnails.map(\.id)) { _, newIDs in
+            visibleImageIDs = newIDs
+        }
         .onChange(of: isInspectorPresented) { _, isPresented in
             guard isPresented, selectedMetadata == nil, let imageID = selectedThumbnail?.id else { return }
             enqueueFullSizeImageLoad(imageID: imageID, force: true, immediate: true)
@@ -191,6 +198,7 @@ struct ImageGalleryView: View {
         .onDisappear {
             fullImageLoadTask?.cancel()
             debouncedLoadTask?.cancel()
+            prefetchTask?.cancel()
             copyOverlayTask?.cancel()
             pendingFullImageID = nil
             isFullImageLoadInFlight = false
@@ -363,7 +371,7 @@ struct ImageGalleryView: View {
 
         debouncedLoadTask?.cancel()
         debouncedLoadTask = Task {
-            try? await Task.sleep(nanoseconds: 45_000_000)
+            try? await Task.sleep(nanoseconds: 20_000_000)
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 processPendingFullImageLoad()
@@ -390,16 +398,16 @@ struct ImageGalleryView: View {
             }
             isLoadingFullImage = false
             isFullImageLoadInFlight = false
+            scheduleFullImagePrefetch(around: imageID)
             processPendingFullImageLoad()
             return
         }
 
+        prefetchTask?.cancel()
         fullImageLoadTask?.cancel()
         fullImageLoadTask = Task {
             await MainActor.run {
                 isLoadingFullImage = true
-                fullSizeImage = nil
-                fullSizeImageID = nil
                 selectedMetadata = nil
             }
 
@@ -420,10 +428,13 @@ struct ImageGalleryView: View {
                 } else {
                     metadata = nil
                 }
+                let decodedImage = await Task.detached(priority: .userInitiated) {
+                    NSImage(data: fullImage.imageData)
+                }.value
 
                 await MainActor.run {
                     guard !Task.isCancelled else { return }
-                    if let nsImage = NSImage(data: fullImage.imageData) {
+                    if let nsImage = decodedImage {
                         runtimeCache.setImage(nsImage, for: imageID, byteCount: fullImage.imageData.count)
                         fullSizeImage = nsImage
                         fullSizeImageID = imageID
@@ -433,6 +444,7 @@ struct ImageGalleryView: View {
                     }
                     isLoadingFullImage = false
                     isFullImageLoadInFlight = false
+                    scheduleFullImagePrefetch(around: imageID)
                     processPendingFullImageLoad()
                 }
             } catch {
@@ -445,6 +457,52 @@ struct ImageGalleryView: View {
                 print("ERROR: Failed to load full-size image: \(error.localizedDescription)")
             }
         }
+    }
+
+    private func scheduleFullImagePrefetch(around imageID: String) {
+        let candidateIDs = adjacentImageIDs(around: imageID, radius: 2)
+        guard !candidateIDs.isEmpty else { return }
+
+        prefetchTask?.cancel()
+        prefetchTask = Task(priority: .background) {
+            for candidateID in candidateIDs {
+                guard !Task.isCancelled else { return }
+                if runtimeCache.image(for: candidateID) != nil {
+                    continue
+                }
+
+                do {
+                    let fullImage = try await store.loadFullImage(id: candidateID)
+                    guard !Task.isCancelled else { return }
+                    let nsImage = await Task.detached(priority: .background) {
+                        NSImage(data: fullImage.imageData)
+                    }.value
+                    guard let nsImage else { continue }
+                    runtimeCache.setImage(nsImage, for: candidateID, byteCount: fullImage.imageData.count)
+                } catch {
+                    continue
+                }
+            }
+        }
+    }
+
+    private func adjacentImageIDs(around imageID: String, radius: Int) -> [String] {
+        let orderedIDs = visibleImageIDs.isEmpty ? thumbnails.map(\.id) : visibleImageIDs
+        guard let index = orderedIDs.firstIndex(of: imageID) else { return [] }
+
+        var ids: [String] = []
+        for distance in 1...max(1, radius) {
+            let nextIndex = index + distance
+            if orderedIDs.indices.contains(nextIndex) {
+                ids.append(orderedIDs[nextIndex])
+            }
+
+            let previousIndex = index - distance
+            if orderedIDs.indices.contains(previousIndex) {
+                ids.append(orderedIDs[previousIndex])
+            }
+        }
+        return ids
     }
     
     /// Reloads thumbnails (can be called from parent views after upload/deletion)

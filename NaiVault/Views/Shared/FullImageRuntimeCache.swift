@@ -13,8 +13,8 @@ final class FullImageRuntimeCache {
 
     private init() {
         // Keep memory bounded for smooth navigation on long sessions.
-        imageCache.countLimit = 8
-        imageCache.totalCostLimit = 64 * 1024 * 1024
+        imageCache.countLimit = 24
+        imageCache.totalCostLimit = 256 * 1024 * 1024
         metadataCache.countLimit = 256
     }
 

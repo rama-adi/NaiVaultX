@@ -6,6 +6,7 @@ import Observation
 final class VaultStore {
     private var session: VaultSession?
     private let vaultClient: VaultClient
+    private var allThumbnailsCache: [NaiVaultThumbnail]?
 
     var lockMode: NaiVaultLockMode = .open
     var masterPassword = ""
@@ -77,6 +78,7 @@ final class VaultStore {
                 let createdSession = try await vaultClient.create(path, mode, password)
 
                 self.session = createdSession
+                self.invalidateThumbnailCache()
                 self.statusMessage = "Vault created at \(path)."
                 self.isBusy = false
             } catch {
@@ -117,6 +119,7 @@ final class VaultStore {
 
                 let unlockedSession = try await vaultClient.unlock(path, password)
                 self.session = unlockedSession
+                self.invalidateThumbnailCache()
                 self.statusMessage = "Vault unlocked from \(path)."
                 self.isBusy = false
             } catch {
@@ -135,6 +138,7 @@ final class VaultStore {
         lastCategoryID = ""
         categories = []
         captions = []
+        invalidateThumbnailCache()
         statusMessage = "Vault closed."
 
         if let session {
@@ -232,6 +236,7 @@ final class VaultStore {
             do {
                 let wasDeleted = try await session.deleteCategory(id)
                 self.categories = try await session.loadCategories()
+                self.invalidateThumbnailCache()
 
                 self.statusMessage = wasDeleted ? "Category deleted successfully." : "Category not found."
                 self.isBusy = false
@@ -244,17 +249,24 @@ final class VaultStore {
 
     func insertImage(_ input: NaiVaultImageInput) async throws -> String {
         guard let session else { throw NaiVaultActorError.closed }
-        return try await session.insertImage(input)
+        let id = try await session.insertImage(input)
+        invalidateThumbnailCache()
+        return id
     }
     
     func deleteImage(id: String) async throws -> Bool {
         guard let session else { throw NaiVaultActorError.closed }
-        return try await session.deleteImage(id)
+        let deleted = try await session.deleteImage(id)
+        if deleted {
+            invalidateThumbnailCache()
+        }
+        return deleted
     }
 
     func assignImageToCategory(imageID: String, categoryID: String) async throws {
         guard let session else { throw NaiVaultActorError.closed }
         try await session.assignImageToCategory(imageID, categoryID)
+        invalidateThumbnailCache()
     }
 
     func loadThumbnails(limit: Int = 60, offset: Int = 0) async throws -> NaiVaultThumbnailPage {
@@ -267,8 +279,19 @@ final class VaultStore {
         return try await session.loadThumbnailsByCategoryID(categoryID, limit, offset)
     }
 
-    func loadAllThumbnails(pageSize: Int = 500) async throws -> [NaiVaultThumbnail] {
+    func cachedThumbnails(categoryID: String?) -> [NaiVaultThumbnail]? {
+        guard let all = allThumbnailsCache else { return nil }
+        guard let categoryID else { return all }
+        return all.filter { thumbnail in
+            thumbnail.categories.contains { $0.id == categoryID }
+        }
+    }
+
+    func loadAllThumbnails(pageSize: Int = 1000, forceRefresh: Bool = false) async throws -> [NaiVaultThumbnail] {
         guard let session else { throw NaiVaultActorError.closed }
+        if !forceRefresh, let cached = allThumbnailsCache {
+            return cached
+        }
 
         var all: [NaiVaultThumbnail] = []
         var offset = 0
@@ -282,29 +305,23 @@ final class VaultStore {
             if page.items.isEmpty { break }
         }
 
+        allThumbnailsCache = all
         return all
     }
 
-    func loadAllThumbnailsByCategoryID(_ categoryID: String, pageSize: Int = 500) async throws -> [NaiVaultThumbnail] {
-        guard let session else { throw NaiVaultActorError.closed }
-
-        var all: [NaiVaultThumbnail] = []
-        var offset = 0
-        var total = Int.max
-
-        while offset < total {
-            let page = try await session.loadThumbnailsByCategoryID(categoryID, pageSize, offset)
-            total = page.total
-            all.append(contentsOf: page.items)
-            offset += page.items.count
-            if page.items.isEmpty { break }
+    func loadAllThumbnailsByCategoryID(_ categoryID: String, pageSize: Int = 1000, forceRefresh: Bool = false) async throws -> [NaiVaultThumbnail] {
+        let all = try await loadAllThumbnails(pageSize: pageSize, forceRefresh: forceRefresh)
+        return all.filter { thumbnail in
+            thumbnail.categories.contains { $0.id == categoryID }
         }
-
-        return all
     }
 
     func loadFullImage(id: String) async throws -> NaiVaultFullImage {
         guard let session else { throw NaiVaultActorError.closed }
         return try await session.loadFullImage(id)
+    }
+
+    private func invalidateThumbnailCache() {
+        allThumbnailsCache = nil
     }
 }

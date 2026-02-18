@@ -499,7 +499,10 @@ public actor NaiVaultActor {
             }
 
             let imageData: Data
-            if let imageBytesPtr, imageLen > 0 {
+            if imageLen > 0 {
+                guard let imageBytesPtr else {
+                    throw NaiVaultActorError.invalidPayload("missing image bytes")
+                }
                 imageData = Data(bytes: imageBytesPtr, count: imageLen)
                 naivault_bytes_free(imageBytesPtr, imageLen)
             } else {

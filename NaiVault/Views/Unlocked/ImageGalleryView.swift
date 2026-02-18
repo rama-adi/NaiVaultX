@@ -177,7 +177,7 @@ struct ImageGalleryView: View {
         }
         .onChange(of: refreshToken) { _, _ in
             guard store.isVaultOpen else { return }
-            loadThumbnails()
+            loadThumbnails(forceRefresh: true)
         }
         .onChange(of: filteredThumbnails.map(\.id)) { _, newIDs in
             visibleImageIDs = newIDs
@@ -320,24 +320,32 @@ struct ImageGalleryView: View {
     // MARK: - Data Loading
     
     /// Loads thumbnails from the vault, optionally filtered by category
-    private func loadThumbnails() {
-        
-        
+    private func loadThumbnails(forceRefresh: Bool = false) {
+        if let cached = store.cachedThumbnails(categoryID: categoryID) {
+            thumbnails = cached
+            if let currentSelectionID = selectedThumbnail?.id {
+                selectedThumbnail = cached.first(where: { $0.id == currentSelectionID })
+            }
+            isLoadingThumbnails = false
+            if !forceRefresh {
+                return
+            }
+        }
+
         Task {
             await MainActor.run {
-                isLoadingThumbnails = true
+                isLoadingThumbnails = thumbnails.isEmpty
             }
             
             do {
                 let items: [NaiVaultThumbnail]
 
                 // Use category-specific API if categoryID is provided.
-                // NOTE: We page through results so "All Items" actually includes all images.
                 if let categoryID = categoryID {
-                    items = try await store.loadAllThumbnailsByCategoryID(categoryID)
+                    items = try await store.loadAllThumbnailsByCategoryID(categoryID, forceRefresh: forceRefresh)
                     print("✓ Loaded \(items.count) thumbnails for category \(categoryID)")
                 } else {
-                    items = try await store.loadAllThumbnails()
+                    items = try await store.loadAllThumbnails(forceRefresh: forceRefresh)
                     print("✓ Loaded \(items.count) thumbnails")
                 }
                 
